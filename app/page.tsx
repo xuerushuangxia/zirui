@@ -65,6 +65,7 @@ type CommunityComment = {
 type ChatMessage = { id: number; fromMe?: boolean; body: string; time: string };
 type ChatContact = { id: number; name: string; school: string; avatar: string; avatarTone: string; last: string; time: string; unread: number; online?: boolean; messages: ChatMessage[] };
 type CampusNotification = { id: number; title: string; body: string; time: string; kind: "互动" | "园区" | "系统" };
+type CampusEvent = { id: number; day: string; weekday: string; month: string; category: "市集" | "运动" | "分享" | "公益"; title: string; organizer: string; venue: string; time: string; joined: number; capacity: number; description: string };
 
 const channels: { name: Channel; count: string; icon: typeof Home }[] = [
   { name: "全部", count: "3.8k", icon: HomeIcon },
@@ -171,6 +172,13 @@ const initialNotifications: CampusNotification[] = [
   { id: 4, title: "校园身份认证成功", body: "你的认证标识已生效，有效期至 2027 年 8 月。", time: "昨天", kind: "系统" },
 ];
 
+const campusEvents: CampusEvent[] = [
+  { id: 1, day: "21", weekday: "周四", month: "8月", category: "市集", title: "黎安跨校夏夜市集", organizer: "园区学生联合会", venue: "椰林广场", time: "19:00—21:30", joined: 32, capacity: 60, description: "校园手作、旧物交换和社团摊位集中开放。报名后可领取入场提醒，摊主需另行提交摊位申请。" },
+  { id: 2, day: "22", weekday: "周五", month: "8月", category: "分享", title: "第一次做校园项目：从想法到落地", organizer: "黎安创新社", venue: "公共教学楼 A203", time: "19:30—21:00", joined: 41, capacity: 48, description: "三位跨校项目负责人分享组队、验证需求和寻找资源的真实经验，现场开放提问。" },
+  { id: 3, day: "23", weekday: "周六", month: "8月", category: "运动", title: "跨校羽毛球新手友谊赛", organizer: "黎安羽毛球社", venue: "风雨球场", time: "16:00—18:30", joined: 26, capacity: 32, description: "零基础也可以参加，按水平随机分组。现场提供公共球拍，球鞋和饮用水需自备。" },
+  { id: 4, day: "24", weekday: "周日", month: "8月", category: "公益", title: "黎安港海岸净滩行动", organizer: "蓝湾环保志愿队", venue: "园区南门集合", time: "08:00—10:30", joined: 54, capacity: 80, description: "统一乘车前往安全开放海岸线，工具和保险由组织方提供，建议穿长裤和防滑鞋。" },
+];
+
 const points = [
   { name: "共享图书馆", type: "学习", detail: "开放至 23:00 · 当前较空", x: "48%", y: "38%", icon: "书" },
   { name: "二食堂", type: "美食", detail: "营业至 21:30 · 海南粉推荐", x: "25%", y: "67%", icon: "食" },
@@ -192,9 +200,11 @@ export default function Home() {
   const [activeChatId, setActiveChatId] = useState(1);
   const [readNotifications, setReadNotifications] = useState<number[]>([4]);
   const [profileTab, setProfileTab] = useState<"动态" | "收藏">("动态");
+  const [eventFilter, setEventFilter] = useState<"全部" | CampusEvent["category"]>("全部");
+  const [joinedEvents, setJoinedEvents] = useState<number[]>([]);
   const [liked, setLiked] = useState<number[]>([]);
   const [saved, setSaved] = useState<number[]>([]);
-  const [modal, setModal] = useState<"composer" | "comments" | "inbox" | "notifications" | "profile" | "map" | "verify" | "rules" | null>(null);
+  const [modal, setModal] = useState<"composer" | "comments" | "events" | "inbox" | "notifications" | "profile" | "map" | "verify" | "rules" | null>(null);
   const [mapPoint, setMapPoint] = useState(0);
   const [toast, setToast] = useState("");
 
@@ -213,6 +223,7 @@ export default function Home() {
   const unreadNotifications = initialNotifications.filter((item) => !readNotifications.includes(item.id)).length;
   const myPosts = posts.filter((post) => post.author === "林同学");
   const savedPosts = posts.filter((post) => saved.includes(post.id));
+  const visibleEvents = eventFilter === "全部" ? campusEvents : campusEvents.filter((event) => event.category === eventFilter);
 
   function notify(message: string) {
     setToast(message);
@@ -277,6 +288,12 @@ export default function Home() {
     if (!body) return;
     setChats((current) => current.map((chat) => chat.id === activeChatId ? { ...chat, last: body, time: "刚刚", messages: [...chat.messages, { id: Date.now(), fromMe: true, body, time: "刚刚" }] } : chat));
     form.reset();
+  }
+
+  function toggleEventRegistration(id: number) {
+    const isJoined = joinedEvents.includes(id);
+    setJoinedEvents((current) => isJoined ? current.filter((eventId) => eventId !== id) : [...current, id]);
+    notify(isJoined ? "已取消报名" : "报名成功，活动提醒已加入通知");
   }
 
   function publishPost(event: FormEvent<HTMLFormElement>) {
@@ -429,7 +446,7 @@ export default function Home() {
           <section className="rail-card event-card">
             <div className="event-date"><b>21</b><span>AUG</span></div>
             <div><small>本周四 · 19:00</small><strong>跨校夏夜市集</strong><p>椰林广场 · 32 人感兴趣</p></div>
-            <button aria-label="关注活动" title="关注活动" onClick={() => notify("已关注跨校夏夜市集")}><Plus size={16} /></button>
+            <button aria-label="打开活动日历" title="活动日历" onClick={() => setModal("events")}><ChevronRight size={16} /></button>
           </section>
         </aside>
       </div>
@@ -438,7 +455,7 @@ export default function Home() {
         <button className="active" onClick={() => chooseChannel("全部")}><HomeIcon size={19} /><span>首页</span></button>
         <button onClick={() => setModal("map")}><Map size={19} /><span>地图</span></button>
         <button className="mobile-create" onClick={() => setModal("composer")} aria-label="发布帖子"><Plus size={23} /></button>
-        <button onClick={() => setActiveTab("关注")}><Compass size={19} /><span>关注</span></button>
+        <button onClick={() => setModal("events")}><Compass size={19} /><span>活动</span></button>
         <button onClick={() => setModal("profile")}><UserRound size={19} /><span>我的</span></button>
       </nav>
 
@@ -501,6 +518,28 @@ export default function Home() {
               <div><span className="post-avatar sand">林</span><textarea id="comment-input" name="comment" required maxLength={280} rows={2} placeholder={replyTo ? `回复 @${replyTo}，友善交流…` : "写下你的看法，友善交流…"} /><button type="submit"><Send size={15} /> 发布</button></div>
               <small>请勿公开本人或他人的学号、电话、住址等隐私信息</small>
             </form>
+          </section>
+        </div>
+      )}
+
+      {modal === "events" && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
+          <section className="modal events-modal" role="dialog" aria-modal="true" aria-labelledby="events-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header"><div><span>本周共有 {campusEvents.length} 场跨校活动</span><h2 id="events-title">活动日历</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
+            <div className="event-calendar-head">
+              <div className="calendar-month"><button onClick={() => notify("已经是当前月份")}>‹</button><strong>2026 年 8 月</strong><button onClick={() => notify("下一月活动正在征集中")}>›</button></div>
+              <div className="event-filters">{(["全部", "市集", "运动", "分享", "公益"] as const).map((filter) => <button key={filter} className={eventFilter === filter ? "active" : ""} onClick={() => setEventFilter(filter)}>{filter}</button>)}</div>
+            </div>
+            <div className="event-list">{visibleEvents.map((event) => {
+              const isJoined = joinedEvents.includes(event.id);
+              const currentJoined = event.joined + (isJoined ? 1 : 0);
+              return <article className="event-item" key={event.id}>
+                <div className="event-day"><span>{event.month}</span><strong>{event.day}</strong><small>{event.weekday}</small></div>
+                <div className="event-main"><span className={`event-category event-${event.category}`}>{event.category}</span><h3>{event.title}</h3><p>{event.description}</p><div className="event-meta"><span><Users size={13} /> {event.organizer}</span><span><MapPin size={13} /> {event.venue}</span><span><TicketCheck size={13} /> {event.time}</span></div><div className="event-capacity"><span><i style={{ width: `${Math.min(100, currentJoined / event.capacity * 100)}%` }} /></span><small>{currentJoined}/{event.capacity} 人</small></div></div>
+                <button className={isJoined ? "joined" : ""} onClick={() => toggleEventRegistration(event.id)}>{isJoined ? <><Check size={13} /> 已报名</> : "立即报名"}</button>
+              </article>;
+            })}</div>
+            <div className="event-footer-note"><ShieldCheck size={14} /><span>仅认证园区学生可报名；活动变更将通过站内通知提醒。</span><button onClick={() => notify("活动发布申请已记录")}>发布活动</button></div>
           </section>
         </div>
       )}
