@@ -13,6 +13,10 @@ function CommentThreadIcon({ size = 17, className = "", style }: IconProps) {
   return <span className={`comment-thread-icon ${className}`} style={{ width: size, height: size, ...style }} aria-hidden="true"><i /><i /><i /></span>;
 }
 
+function NotificationIcon({ size = 18, className = "", style }: IconProps) {
+  return <span className={`notification-icon ${className}`} style={{ width: size, height: size, ...style }} aria-hidden="true"><i /></span>;
+}
+
 const Bell = symbolIcon("♢"), Bookmark = symbolIcon("◇"), Bus = symbolIcon("▰"), Check = symbolIcon("✓"), ChevronRight = symbolIcon("›"),
   CircleHelp = symbolIcon("?"), Club = symbolIcon("◎"), Coffee = symbolIcon("☕"), Compass = symbolIcon("✦"), Crown = symbolIcon("♕"),
   FileCheck2 = symbolIcon("▣"), Heart = symbolIcon("♡"), HomeIcon = symbolIcon("⌂"), ImagePlus = symbolIcon("▧"), LocateFixed = symbolIcon("⌖"),
@@ -57,6 +61,10 @@ type CommunityComment = {
   replyTo?: string;
   authorLiked?: boolean;
 };
+
+type ChatMessage = { id: number; fromMe?: boolean; body: string; time: string };
+type ChatContact = { id: number; name: string; school: string; avatar: string; avatarTone: string; last: string; time: string; unread: number; online?: boolean; messages: ChatMessage[] };
+type CampusNotification = { id: number; title: string; body: string; time: string; kind: "互动" | "园区" | "系统" };
 
 const channels: { name: Channel; count: string; icon: typeof Home }[] = [
   { name: "全部", count: "3.8k", icon: HomeIcon },
@@ -121,6 +129,12 @@ const initialPosts: Post[] = [
     body: "18:36 的动车，计划提前约一小时出发，车费大家按平台订单均摊。只在园区公共区域集合。",
     likes: 27, comments: 15,
   },
+  {
+    id: 9, author: "林同学", school: "中国传媒大学", time: "4 小时前", avatar: "林", avatarTone: "sand",
+    category: "园区日常", title: "共享图书馆三楼靠窗的位置，傍晚光线很好",
+    body: "最近发现六点前后人不多，既能看到港湾晚霞也很安静。离开座位记得带走水杯和纸巾。",
+    likes: 56, comments: 11,
+  },
 ];
 
 const initialComments: CommunityComment[] = [
@@ -132,6 +146,29 @@ const initialComments: CommunityComment[] = [
   { id: 601, postId: 6, author: "园区服务台", school: "园区公共服务", time: "16 分钟前", avatar: "服", avatarTone: "teal", body: "已登记保管。失主请在今晚 21:30 前到共享图书馆一楼服务台核验领取。", likes: 18, authorLiked: true },
   { id: 701, postId: 7, author: "孟同学", school: "中国传媒大学", time: "31 分钟前", avatar: "孟", avatarTone: "mint", body: "想要，今晚八点教学区可以看看吗？如果没问题就直接带走。", likes: 3 },
   { id: 801, postId: 8, author: "顾同学", school: "北京体育大学", time: "42 分钟前", avatar: "顾", avatarTone: "blue", body: "同一班动车，算我一个。建议在图书馆门口集合，位置更好找。", likes: 6 },
+  { id: 901, postId: 9, author: "夏同学", school: "中央民族大学", time: "3 小时前", avatar: "夏", avatarTone: "rose", body: "上周也坐过那里，插座在桌子下方，第一次去的同学可以留意一下。", likes: 8 },
+];
+
+const initialChats: ChatContact[] = [
+  { id: 1, name: "周末不宅社", school: "中国传媒大学", avatar: "周", avatarTone: "mint", last: "行程表发你啦，集合地点在椰林广场。", time: "刚刚", unread: 2, online: true, messages: [
+    { id: 11, body: "你好，看到你收藏了分界洲岛的帖子，要一起吗？", time: "17:42" },
+    { id: 12, fromMe: true, body: "想去！可以发一下完整行程吗？", time: "17:46" },
+    { id: 13, body: "行程表发你啦，集合地点在椰林广场。", time: "17:48" },
+  ] },
+  { id: 2, name: "孟同学", school: "中国传媒大学", avatar: "孟", avatarTone: "blue", last: "今晚八点教学区见，可以先验货。", time: "16:21", unread: 1, messages: [
+    { id: 21, fromMe: true, body: "书桌灯还在吗？我想今晚看看。", time: "16:17" },
+    { id: 22, body: "还在，今晚八点教学区见，可以先验货。", time: "16:21" },
+  ] },
+  { id: 3, name: "园区服务中心", school: "官方账号", avatar: "黎", avatarTone: "teal", last: "你的校园身份认证已通过。", time: "昨天", unread: 0, messages: [
+    { id: 31, body: "你的校园身份认证已通过，认证标识已生效。请继续遵守社区公约。", time: "昨天 14:08" },
+  ] },
+];
+
+const initialNotifications: CampusNotification[] = [
+  { id: 1, title: "夏同学回复了你的帖子", body: "上周也坐过那里，插座在桌子下方……", time: "3 小时前", kind: "互动" },
+  { id: 2, title: "你收藏的帖子有新进展", body: "分界洲岛周末搭子还剩 1 个名额。", time: "1 小时前", kind: "互动" },
+  { id: 3, title: "园区晚间校车调整", body: "8 月 19 日起新增 22:10 班次。", time: "38 分钟前", kind: "园区" },
+  { id: 4, title: "校园身份认证成功", body: "你的认证标识已生效，有效期至 2027 年 8 月。", time: "昨天", kind: "系统" },
 ];
 
 const points = [
@@ -151,9 +188,13 @@ export default function Home() {
   const [commentLikes, setCommentLikes] = useState<number[]>([]);
   const [commentPostId, setCommentPostId] = useState<number | null>(null);
   const [replyTo, setReplyTo] = useState("");
+  const [chats, setChats] = useState(initialChats);
+  const [activeChatId, setActiveChatId] = useState(1);
+  const [readNotifications, setReadNotifications] = useState<number[]>([4]);
+  const [profileTab, setProfileTab] = useState<"动态" | "收藏">("动态");
   const [liked, setLiked] = useState<number[]>([]);
   const [saved, setSaved] = useState<number[]>([]);
-  const [modal, setModal] = useState<"composer" | "comments" | "map" | "verify" | "rules" | null>(null);
+  const [modal, setModal] = useState<"composer" | "comments" | "inbox" | "notifications" | "profile" | "map" | "verify" | "rules" | null>(null);
   const [mapPoint, setMapPoint] = useState(0);
   const [toast, setToast] = useState("");
 
@@ -168,6 +209,10 @@ export default function Home() {
   }, [activeChannel, activeTab, helpFilter, posts, query]);
   const selectedCommentPost = posts.find((post) => post.id === commentPostId);
   const selectedComments = comments.filter((comment) => comment.postId === commentPostId);
+  const activeChat = chats.find((chat) => chat.id === activeChatId) || chats[0];
+  const unreadNotifications = initialNotifications.filter((item) => !readNotifications.includes(item.id)).length;
+  const myPosts = posts.filter((post) => post.author === "林同学");
+  const savedPosts = posts.filter((post) => saved.includes(post.id));
 
   function notify(message: string) {
     setToast(message);
@@ -215,6 +260,25 @@ export default function Home() {
     notify("评论发布成功");
   }
 
+  function openInbox() {
+    setChats((current) => current.map((chat) => chat.id === activeChatId ? { ...chat, unread: 0 } : chat));
+    setModal("inbox");
+  }
+
+  function chooseChat(id: number) {
+    setActiveChatId(id);
+    setChats((current) => current.map((chat) => chat.id === id ? { ...chat, unread: 0 } : chat));
+  }
+
+  function sendMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const body = String(new FormData(form).get("message") || "").trim();
+    if (!body) return;
+    setChats((current) => current.map((chat) => chat.id === activeChatId ? { ...chat, last: body, time: "刚刚", messages: [...chat.messages, { id: Date.now(), fromMe: true, body, time: "刚刚" }] } : chat));
+    form.reset();
+  }
+
   function publishPost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -243,9 +307,9 @@ export default function Home() {
           {query ? <button className="clear-search" onClick={() => setQuery("")} type="button" aria-label="清空搜索"><X size={15} /></button> : <kbd>⌘ K</kbd>}
         </label>
         <nav className="top-actions" aria-label="账户操作">
-          <button className="icon-button tooltip" data-tip="私信" aria-label="私信" onClick={() => notify("暂时没有新私信")}><MessageCircle size={19} /></button>
-          <button className="icon-button tooltip has-dot" data-tip="通知" aria-label="通知" onClick={() => notify("你有 3 条园区通知")}><Bell size={19} /></button>
-          <button className="avatar-button tooltip" data-tip="个人主页" aria-label="打开个人资料" onClick={() => notify("个人主页功能即将开放")}>林</button>
+          <button className="icon-button tooltip has-count" data-tip="私信" aria-label="私信" onClick={openInbox}><CommentThreadIcon size={19} /><b>{chats.reduce((sum, chat) => sum + chat.unread, 0)}</b></button>
+          <button className={`icon-button tooltip ${unreadNotifications ? "has-dot" : ""}`} data-tip="通知" aria-label="通知" onClick={() => setModal("notifications")}><NotificationIcon size={19} /></button>
+          <button className="avatar-button tooltip" data-tip="个人主页" aria-label="打开个人资料" onClick={() => setModal("profile")}>林</button>
         </nav>
       </header>
 
@@ -375,7 +439,7 @@ export default function Home() {
         <button onClick={() => setModal("map")}><Map size={19} /><span>地图</span></button>
         <button className="mobile-create" onClick={() => setModal("composer")} aria-label="发布帖子"><Plus size={23} /></button>
         <button onClick={() => setActiveTab("关注")}><Compass size={19} /><span>关注</span></button>
-        <button onClick={() => notify("个人主页功能即将开放")}><UserRound size={19} /><span>我的</span></button>
+        <button onClick={() => setModal("profile")}><UserRound size={19} /><span>我的</span></button>
       </nav>
 
       {modal === "composer" && (
@@ -437,6 +501,45 @@ export default function Home() {
               <div><span className="post-avatar sand">林</span><textarea id="comment-input" name="comment" required maxLength={280} rows={2} placeholder={replyTo ? `回复 @${replyTo}，友善交流…` : "写下你的看法，友善交流…"} /><button type="submit"><Send size={15} /> 发布</button></div>
               <small>请勿公开本人或他人的学号、电话、住址等隐私信息</small>
             </form>
+          </section>
+        </div>
+      )}
+
+      {modal === "inbox" && activeChat && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
+          <section className="modal inbox-modal" role="dialog" aria-modal="true" aria-labelledby="inbox-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header"><div><span>仅认证同学可发起私信</span><h2 id="inbox-title">消息</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
+            <div className="inbox-layout">
+              <aside className="conversation-list">
+                {chats.map((chat) => <button key={chat.id} className={activeChatId === chat.id ? "active" : ""} onClick={() => chooseChat(chat.id)}><span className={`post-avatar ${chat.avatarTone}`}>{chat.avatar}{chat.online && <i />}</span><span><strong>{chat.name}</strong><small>{chat.last}</small></span><time>{chat.time}</time>{chat.unread > 0 && <b>{chat.unread}</b>}</button>)}
+              </aside>
+              <section className="chat-panel">
+                <header><span className={`post-avatar ${activeChat.avatarTone}`}>{activeChat.avatar}</span><div><strong>{activeChat.name}</strong><small>{activeChat.school}{activeChat.online ? " · 在线" : ""}</small></div><button onClick={() => notify("已开启消息免打扰")}><MoreHorizontal size={18} /></button></header>
+                <div className="message-stream">{activeChat.messages.map((message) => <div key={message.id} className={message.fromMe ? "message-row mine" : "message-row"}><span>{message.body}</span><small>{message.time}</small></div>)}</div>
+                <form className="message-composer" onSubmit={sendMessage}><input name="message" required maxLength={200} autoComplete="off" placeholder="输入消息，注意保护个人隐私…" /><button type="submit" aria-label="发送消息"><Send size={16} /></button></form>
+              </section>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {modal === "notifications" && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
+          <section className="modal notifications-modal" role="dialog" aria-modal="true" aria-labelledby="notifications-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header"><div><span>{unreadNotifications ? `${unreadNotifications} 条未读` : "全部已读"}</span><h2 id="notifications-title">通知</h2></div><div className="modal-heading-actions"><button className="mark-read" onClick={() => setReadNotifications(initialNotifications.map((item) => item.id))}>全部已读</button><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div></div>
+            <div className="notification-list">{initialNotifications.map((item) => { const isRead = readNotifications.includes(item.id); return <button key={item.id} className={isRead ? "read" : ""} onClick={() => setReadNotifications((current) => current.includes(item.id) ? current : [...current, item.id])}><span className={`notification-kind kind-${item.kind}`}>{item.kind.slice(0, 1)}</span><span><strong>{item.title}</strong><p>{item.body}</p><small>{item.time}</small></span>{!isRead && <i />}</button>; })}</div>
+          </section>
+        </div>
+      )}
+
+      {modal === "profile" && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
+          <section className="modal profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header profile-header-actions"><div><span>我的校园主页</span><h2 id="profile-title">个人中心</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
+            <div className="profile-hero"><span className="profile-avatar">林<i><Check size={10} /></i></span><div><h3>林同学 <span>已认证</span></h3><p>中国传媒大学 · 2025 级研究生</p><small>来黎安的第 36 天，正在慢慢认识这里。</small></div><button onClick={() => notify("资料编辑将在接入账号系统后保存")}>编辑资料</button></div>
+            <div className="profile-stats"><span><strong>{myPosts.length}</strong>动态</span><span><strong>128</strong>获赞</span><span><strong>{saved.length}</strong>收藏</span><span><strong>16</strong>关注</span></div>
+            <div className="profile-tabs">{(["动态", "收藏"] as const).map((tab) => <button key={tab} className={profileTab === tab ? "active" : ""} onClick={() => setProfileTab(tab)}>{tab}</button>)}</div>
+            <div className="profile-posts">{(profileTab === "动态" ? myPosts : savedPosts).length ? (profileTab === "动态" ? myPosts : savedPosts).map((post) => <button key={post.id} onClick={() => openComments(post.id)}><span className={`topic-tag tag-${post.category}`}># {post.category}</span><strong>{post.title}</strong><p>{post.body}</p><small>{post.likes + (liked.includes(post.id) ? 1 : 0)} 赞 · {post.comments} 评论</small></button>) : <div className="profile-empty"><Bookmark size={24} /><strong>还没有收藏内容</strong><span>在帖子右下角点收藏，就会出现在这里。</span></div>}</div>
           </section>
         </div>
       )}
