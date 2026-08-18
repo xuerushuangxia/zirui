@@ -48,6 +48,7 @@ type Post = {
   visualMeta?: string;
   official?: boolean;
   helpType?: Exclude<HelpType, "全部互助">;
+  ownedByCurrentUser?: boolean;
 };
 
 type CommunityComment = {
@@ -62,6 +63,30 @@ type CommunityComment = {
   likes: number;
   replyTo?: string;
   authorLiked?: boolean;
+};
+
+type CommunityProfile = {
+  userId: string;
+  email: string;
+  displayName: string;
+  school: string;
+  grade: string;
+  bio: string;
+  avatar: string;
+  avatarTone: string;
+  verificationStatus: "unverified" | "pending" | "verified";
+};
+
+type CommunitySnapshot = {
+  authenticated: boolean;
+  profile: CommunityProfile | null;
+  posts: Post[];
+  comments: CommunityComment[];
+  likeCounts: Record<string, number>;
+  commentCounts: Record<string, number>;
+  likedPostIds: number[];
+  savedPostIds: number[];
+  joinedEventIds: number[];
 };
 
 type ChatMessage = { id: number; fromMe?: boolean; body: string; time: string };
@@ -204,10 +229,13 @@ export default function Home() {
   const [profileTab, setProfileTab] = useState<"动态" | "收藏">("动态");
   const [eventFilter, setEventFilter] = useState<"全部" | CampusEvent["category"]>("全部");
   const [joinedEvents, setJoinedEvents] = useState<number[]>([]);
+  const [profile, setProfile] = useState<CommunityProfile | null>(null);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [syncState, setSyncState] = useState<"loading" | "ready" | "error">("loading");
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [liked, setLiked] = useState<number[]>([]);
   const [saved, setSaved] = useState<number[]>([]);
-  const [modal, setModal] = useState<"composer" | "comments" | "events" | "inbox" | "notifications" | "platforms" | "profile" | "map" | "verify" | "rules" | null>(null);
+  const [modal, setModal] = useState<"composer" | "comments" | "events" | "inbox" | "notifications" | "platforms" | "profile" | "profileEdit" | "map" | "verify" | "rules" | null>(null);
   const [mapPoint, setMapPoint] = useState(0);
   const [toast, setToast] = useState("");
 
@@ -224,12 +252,14 @@ export default function Home() {
   const selectedComments = comments.filter((comment) => comment.postId === commentPostId);
   const activeChat = chats.find((chat) => chat.id === activeChatId) || chats[0];
   const unreadNotifications = initialNotifications.filter((item) => !readNotifications.includes(item.id)).length;
-  const myPosts = posts.filter((post) => post.author === "林同学");
+  const myPosts = posts.filter((post) => post.ownedByCurrentUser || post.author === profile?.displayName);
   const savedPosts = posts.filter((post) => saved.includes(post.id));
   const visibleEvents = eventFilter === "全部" ? campusEvents : campusEvents.filter((event) => event.category === eventFilter);
+  const currentProfile = profile || { displayName: "黎安同学", school: "待完善院校", grade: "", bio: "完成资料后，认识更多园区同学。", avatar: "同", verificationStatus: "unverified" as const };
 
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    void loadCommunity();
     const captureInstall = (event: Event) => { event.preventDefault(); setInstallPrompt(event as InstallPromptEvent); };
     window.addEventListener("beforeinstallprompt", captureInstall);
     return () => window.removeEventListener("beforeinstallprompt", captureInstall);
@@ -240,14 +270,68 @@ export default function Home() {
     window.setTimeout(() => setToast(""), 2200);
   }
 
-  function toggleLike(id: number) {
-    setLiked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  async function loadCommunity() {
+    try {
+      const response = await fetch("/api/community", { cache: "no-store" });
+      const data = await response.json() as CommunitySnapshot & { error?: string };
+      if (!response.ok) throw new Error(data.error || "数据同步失败");
+      const likedSet = new Set(data.likedPostIds);
+      const remotePosts = data.posts.map((post) => ({ ...post, likes: Math.max(0, post.likes - (likedSet.has(post.id) ? 1 : 0)) }));
+      const demoPosts = initialPosts.map((post) => ({
+        ...post,
+        likes: post.likes + Number(data.likeCounts[post.id] || 0) - (likedSet.has(post.id) ? 1 : 0),
+        comments: post.comments + Number(data.commentCounts[post.id] || 0),
+      }));
+      setPosts([...remotePosts, ...demoPosts]);
+      setComments([...data.comments, ...initialComments]);
+      setLiked(data.likedPostIds);
+      setSaved(data.savedPostIds);
+      setJoinedEvents(data.joinedEventIds);
+      setProfile(data.profile);
+      setAuthenticated(data.authenticated);
+      setSyncState("ready");
+    } catch {
+      setSyncState("error");
+    }
   }
 
-  function toggleSave(id: number) {
+  async function apiAction(payload: Record<string, unknown>) {
+    const response = await fetch("/api/community", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json() as { error?: string; signInUrl?: string };
+    if (response.status === 401 && data.signInUrl) {
+      window.location.href = data.signInUrl;
+      throw new Error("请先登录");
+    }
+    if (!response.ok) throw new Error(data.error || "操作失败，请稍后重试");
+    return data;
+  }
+
+  async function toggleLike(id: number) {
+    setLiked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+    try {
+      await apiAction({ action: "like", postId: id });
+      await loadCommunity();
+    } catch (error) {
+      await loadCommunity();
+      notify(error instanceof Error ? error.message : "点赞失败");
+    }
+  }
+
+  async function toggleSave(id: number) {
     const adding = !saved.includes(id);
     setSaved((current) => adding ? [...current, id] : current.filter((item) => item !== id));
-    notify(adding ? "已收藏到个人主页" : "已取消收藏");
+    try {
+      await apiAction({ action: "save", postId: id });
+      await loadCommunity();
+      notify(adding ? "已同步收藏到个人主页" : "已取消收藏");
+    } catch (error) {
+      await loadCommunity();
+      notify(error instanceof Error ? error.message : "收藏失败");
+    }
   }
 
   function chooseChannel(channel: Channel) {
@@ -268,17 +352,21 @@ export default function Home() {
     setModal("comments");
   }
 
-  function submitComment(event: FormEvent<HTMLFormElement>) {
+  async function submitComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!commentPostId) return;
     const form = event.currentTarget;
     const body = String(new FormData(form).get("comment") || "").trim();
     if (!body) return;
-    setComments((current) => [{ id: Date.now(), postId: commentPostId, author: "林同学", school: "已认证园区学生", time: "刚刚", avatar: "林", avatarTone: "sand", body, likes: 0, replyTo: replyTo || undefined }, ...current]);
-    setPosts((current) => current.map((post) => post.id === commentPostId ? { ...post, comments: post.comments + 1 } : post));
-    setReplyTo("");
-    form.reset();
-    notify("评论发布成功");
+    try {
+      await apiAction({ action: "comment", postId: commentPostId, body, replyTo });
+      setReplyTo("");
+      form.reset();
+      await loadCommunity();
+      notify("评论已发布并同步");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "评论发布失败");
+    }
   }
 
   function openInbox() {
@@ -300,10 +388,17 @@ export default function Home() {
     form.reset();
   }
 
-  function toggleEventRegistration(id: number) {
+  async function toggleEventRegistration(id: number) {
     const isJoined = joinedEvents.includes(id);
     setJoinedEvents((current) => isJoined ? current.filter((eventId) => eventId !== id) : [...current, id]);
-    notify(isJoined ? "已取消报名" : "报名成功，活动提醒已加入通知");
+    try {
+      await apiAction({ action: "event", eventId: id });
+      await loadCommunity();
+      notify(isJoined ? "已取消报名" : "报名成功，已同步到账号");
+    } catch (error) {
+      await loadCommunity();
+      notify(error instanceof Error ? error.message : "报名操作失败");
+    }
   }
 
   async function installWebApp() {
@@ -317,7 +412,7 @@ export default function Home() {
     setInstallPrompt(null);
   }
 
-  function publishPost(event: FormEvent<HTMLFormElement>) {
+  async function publishPost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const title = String(data.get("title") || "").trim();
@@ -325,11 +420,36 @@ export default function Home() {
     const category = String(data.get("category") || "园区日常") as Channel;
     const helpType = String(data.get("helpType") || "临时求助") as Exclude<HelpType, "全部互助">;
     if (!title || !body) return;
-    setPosts((current) => [{ id: Date.now(), author: "林同学", school: "已认证园区学生", time: "刚刚", avatar: "林", avatarTone: "sand", category, helpType: category === "园区互助" ? helpType : undefined, title, body, likes: 0, comments: 0 }, ...current]);
-    setActiveChannel("全部");
-    setActiveTab("最新");
-    setModal(null);
-    notify("发布成功，已出现在最新动态");
+    try {
+      await apiAction({ action: "post", category, helpType, title, body });
+      await loadCommunity();
+      setActiveChannel("全部");
+      setActiveTab("最新");
+      setModal(null);
+      notify("发布成功，所有设备均可看到");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "发布失败");
+    }
+  }
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>, verification = false) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    try {
+      await apiAction({
+        action: verification ? "verification" : "profile",
+        displayName: String(data.get("displayName") || ""),
+        school: String(data.get("school") || ""),
+        grade: String(data.get("grade") || ""),
+        bio: String(data.get("bio") || ""),
+      });
+      await loadCommunity();
+      setModal("profile");
+      notify(verification ? "校园资料已免费提交，等待审核" : "个人资料已同步保存");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "资料保存失败");
+    }
   }
 
   return (
@@ -348,7 +468,7 @@ export default function Home() {
           <button className="platform-top-button" onClick={() => setModal("platforms")}><span>▦</span> 多端</button>
           <button className="icon-button tooltip has-count" data-tip="私信" aria-label="私信" onClick={openInbox}><CommentThreadIcon size={19} /><b>{chats.reduce((sum, chat) => sum + chat.unread, 0)}</b></button>
           <button className={`icon-button tooltip ${unreadNotifications ? "has-dot" : ""}`} data-tip="通知" aria-label="通知" onClick={() => setModal("notifications")}><NotificationIcon size={19} /></button>
-          <button className="avatar-button tooltip" data-tip="个人主页" aria-label="打开个人资料" onClick={() => setModal("profile")}>林</button>
+          <button className="avatar-button tooltip" data-tip="个人主页" aria-label="打开个人资料" onClick={() => setModal("profile")}>{profile?.avatar || "同"}</button>
         </nav>
       </header>
 
@@ -378,8 +498,10 @@ export default function Home() {
               <h1>今天园区里，有什么新鲜事？</h1>
               <p>在黎安，连接每一种校园生活。</p>
             </div>
-            <button className="primary-button" onClick={() => setModal("composer")}><Plus size={17} /> 发布帖子</button>
+            <div className="welcome-actions"><span className={`sync-status sync-${syncState}`}><i />{syncState === "ready" ? "数据库已同步" : syncState === "error" ? "同步暂时中断" : "正在同步"}</span><button className="primary-button" onClick={() => setModal("composer")}><Plus size={17} /> 发布帖子</button></div>
           </div>
+
+          {!authenticated && syncState === "ready" && <div className="account-banner"><ShieldCheck size={16} /><span><strong>登录后即可发帖和同步数据</strong><small>帖子浏览保持开放，写入操作需要账号。</small></span><a href="/signin-with-chatgpt?return_to=%2F">登录账号</a></div>}
 
           <div className="mobile-channel-strip" aria-label="快速选择板块">
             {channels.slice(1).map(({ name }) => <button key={name} onClick={() => chooseChannel(name)} className={activeChannel === name ? "active" : ""}>{name}</button>)}
@@ -612,10 +734,25 @@ export default function Home() {
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
           <section className="modal profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-header profile-header-actions"><div><span>我的校园主页</span><h2 id="profile-title">个人中心</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
-            <div className="profile-hero"><span className="profile-avatar">林<i><Check size={10} /></i></span><div><h3>林同学 <span>已认证</span></h3><p>中国传媒大学 · 2025 级研究生</p><small>来黎安的第 36 天，正在慢慢认识这里。</small></div><button onClick={() => notify("资料编辑将在接入账号系统后保存")}>编辑资料</button></div>
-            <div className="profile-stats"><span><strong>{myPosts.length}</strong>动态</span><span><strong>128</strong>获赞</span><span><strong>{saved.length}</strong>收藏</span><span><strong>16</strong>关注</span></div>
+            <div className="profile-hero"><span className="profile-avatar">{currentProfile.avatar}<i><Check size={10} /></i></span><div><h3>{currentProfile.displayName} <span>{currentProfile.verificationStatus === "verified" ? "已认证" : currentProfile.verificationStatus === "pending" ? "审核中" : "已登录"}</span></h3><p>{currentProfile.school}{currentProfile.grade ? ` · ${currentProfile.grade}` : ""}</p><small>{currentProfile.bio || "完善资料，让园区里的同学更了解你。"}</small></div><button onClick={() => setModal("profileEdit")}>编辑资料</button></div>
+            <div className="profile-stats"><span><strong>{myPosts.length}</strong>动态</span><span><strong>{myPosts.reduce((sum, post) => sum + post.likes, 0)}</strong>获赞</span><span><strong>{saved.length}</strong>收藏</span><span><strong>{joinedEvents.length}</strong>活动</span></div>
             <div className="profile-tabs">{(["动态", "收藏"] as const).map((tab) => <button key={tab} className={profileTab === tab ? "active" : ""} onClick={() => setProfileTab(tab)}>{tab}</button>)}</div>
             <div className="profile-posts">{(profileTab === "动态" ? myPosts : savedPosts).length ? (profileTab === "动态" ? myPosts : savedPosts).map((post) => <button key={post.id} onClick={() => openComments(post.id)}><span className={`topic-tag tag-${post.category}`}># {post.category}</span><strong>{post.title}</strong><p>{post.body}</p><small>{post.likes + (liked.includes(post.id) ? 1 : 0)} 赞 · {post.comments} 评论</small></button>) : <div className="profile-empty"><Bookmark size={24} /><strong>还没有收藏内容</strong><span>在帖子右下角点收藏，就会出现在这里。</span></div>}</div>
+          </section>
+        </div>
+      )}
+
+      {modal === "profileEdit" && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal("profile")}>
+          <section className="modal profile-edit-modal" role="dialog" aria-modal="true" aria-labelledby="profile-edit-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header"><div><span>资料将同步到你的账号</span><h2 id="profile-edit-title">编辑个人资料</h2></div><button onClick={() => setModal("profile")} aria-label="关闭"><X size={20} /></button></div>
+            <form className="profile-form" onSubmit={(event) => saveProfile(event)}>
+              <label>显示昵称<input name="displayName" required maxLength={24} defaultValue={currentProfile.displayName} /></label>
+              <label>所在院校<input name="school" required maxLength={40} defaultValue={currentProfile.school === "待完善院校" ? "" : currentProfile.school} placeholder="例如：中国传媒大学" /></label>
+              <label>年级与身份<input name="grade" maxLength={32} defaultValue={currentProfile.grade} placeholder="例如：2025 级研究生" /></label>
+              <label>个人介绍<textarea name="bio" maxLength={120} rows={3} defaultValue={currentProfile.bio} placeholder="简单介绍一下自己" /></label>
+              <button className="submit-button" type="submit"><Check size={15} /> 保存并同步</button>
+            </form>
           </section>
         </div>
       )}
@@ -624,22 +761,25 @@ export default function Home() {
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
           <section className="modal verify-modal" role="dialog" aria-modal="true" aria-labelledby="verify-title" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-header"><div><span>真实学生社区</span><h2 id="verify-title">校园身份认证</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
-            <div className="verify-hero"><span><ShieldCheck size={26} /></span><div><strong>真实身份，只展示你愿意公开的部分</strong><p>小额认证费用于减少批量假账号和重复申请；是否为园区学生，仍以在读材料人工审核为准。</p></div></div>
+            <div className="verify-hero"><span><ShieldCheck size={26} /></span><div><strong>校园认证完全免费</strong><p>账号登录负责数据归属，校园资料用于后续人工核验。公开页面只展示昵称、院校和你主动填写的介绍。</p></div></div>
             <div className="verify-grid">
               <div className="verify-steps">
                 <h3>认证流程</h3>
-                <div><span>1</span><p><strong>选择入驻院校</strong><small>填写学校、姓名与学号</small></p></div>
-                <div><span>2</span><p><strong>上传在读证明</strong><small>学生证或教务系统截图</small></p></div>
-                <div><span>3</span><p><strong>人工复核</strong><small>通常在 24 小时内完成</small></p></div>
-                <p className="privacy-note"><LockKeyhole size={14} /> 敏感材料审核后 7 天内自动删除</p>
+                <div><span>1</span><p><strong>登录个人账号</strong><small>帖子、评论与收藏都归属到同一账号</small></p></div>
+                <div><span>2</span><p><strong>填写校园资料</strong><small>提交院校、年级与公开昵称</small></p></div>
+                <div><span>3</span><p><strong>等待人工复核</strong><small>通过后显示校园认证标识</small></p></div>
+                <p className="privacy-note"><LockKeyhole size={14} /> 不收费、不自动续费，也不会出售校园资料</p>
               </div>
-              <div className="price-box">
-                <span className="price-badge">轻门槛 · 不自动续费</span><p>学生校园认证</p><strong><small>¥</small> 3.9 <em>/ 学年</em></strong>
-                <ul><li><Check size={13} /> 无广告浏览与发帖</li><li><Check size={13} /> 加入交友与社团板块</li><li><Check size={13} /> 身份徽章与举报优先处理</li></ul>
-                <button onClick={() => notify("演示版不收集证件，也不会产生费用")}><FileCheck2 size={16} /> 提交认证</button><small>审核不通过原路退还 · 不自动续费</small>
-              </div>
+              <form className="price-box free-verification" onSubmit={(event) => saveProfile(event, true)}>
+                <span className="price-badge">免费认证 · 永久有效</span><p>提交校园资料</p><strong>完全免费 <em>无需支付</em></strong>
+                <label>显示昵称<input name="displayName" required maxLength={24} defaultValue={currentProfile.displayName} /></label>
+                <label>所在院校<input name="school" required maxLength={40} defaultValue={currentProfile.school === "待完善院校" ? "" : currentProfile.school} placeholder="填写入驻院校" /></label>
+                <label>年级与身份<input name="grade" maxLength={32} defaultValue={currentProfile.grade} placeholder="例如：2025 级本科生" /></label>
+                <input name="bio" type="hidden" value={currentProfile.bio} readOnly />
+                <button type="submit"><FileCheck2 size={16} /> 免费提交认证</button><small>{currentProfile.verificationStatus === "pending" ? "资料已提交，当前正在审核" : "提交后可继续正常使用全部社区功能"}</small>
+              </form>
             </div>
-            <div className="org-price"><Crown size={17} /><div><strong>社团认证免费 · 活动工具 ¥9.9 / 月</strong><p>基础主页与招新免费；报名管理、数据统计可按月开通，也可 ¥79 / 年。</p></div><button onClick={() => notify("已记录社团认证意向")}>了解更多</button></div>
+            <div className="org-price"><Crown size={17} /><div><strong>学生与社团功能全部免费</strong><p>发帖、评论、活动报名、社团宣传和基础管理均不收取费用。</p></div><button onClick={() => setModal("rules")}>查看公约</button></div>
           </section>
         </div>
       )}
