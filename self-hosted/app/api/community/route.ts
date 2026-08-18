@@ -1,0 +1,178 @@
+import { assertSameOrigin, errorResponse, requireSessionUser } from "@/lib/auth";
+import { query, transaction } from "@/lib/db";
+import { cleanText } from "@/lib/validation";
+
+export const dynamic = "force-dynamic";
+
+const channels = new Set(["园区日常", "园区新闻", "园区地图", "美食推荐", "恋爱交友", "社团组织", "周边旅行", "园区互助"]);
+const helpTypes = new Set(["失物招领", "二手闲置", "拼车搭子", "临时求助"]);
+
+type PostRow = {
+  id: string;
+  user_id: string;
+  display_name: string;
+  school: string;
+  avatar: string;
+  avatar_tone: string;
+  verification_status: string;
+  category: string;
+  help_type: string | null;
+  title: string;
+  body: string;
+  created_at: Date;
+  likes: string;
+  comments: string;
+};
+
+type CommentRow = {
+  id: string;
+  post_id: string;
+  user_id: string;
+  display_name: string;
+  school: string;
+  avatar: string;
+  avatar_tone: string;
+  body: string;
+  reply_to: string | null;
+  created_at: Date;
+};
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireSessionUser(request);
+    const [posts, comments, likeCounts, commentCounts, liked, saved, events] = await Promise.all([
+      query<PostRow>(`SELECT p.id::text, p.user_id, pr.display_name, pr.school, pr.avatar, pr.avatar_tone, pr.verification_status,
+        p.category, p.help_type, p.title, p.body, p.created_at,
+        (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id)::text AS likes,
+        (SELECT COUNT(*) FROM community_comments c WHERE c.post_id = p.id AND c.status = 'active')::text AS comments
+        FROM community_posts p JOIN profiles pr ON pr.user_id = p.user_id
+        WHERE p.status = 'active' ORDER BY p.created_at DESC LIMIT 200`),
+      query<CommentRow>(`SELECT c.id::text, c.post_id::text, c.user_id, pr.display_name, pr.school, pr.avatar, pr.avatar_tone,
+        c.body, c.reply_to, c.created_at FROM community_comments c JOIN profiles pr ON pr.user_id = c.user_id
+        WHERE c.status = 'active' ORDER BY c.created_at DESC LIMIT 500`),
+      query<{ post_id: string; count: string }>("SELECT post_id::text, COUNT(*)::text AS count FROM post_likes GROUP BY post_id"),
+      query<{ post_id: string; count: string }>("SELECT post_id::text, COUNT(*)::text AS count FROM community_comments WHERE status = 'active' GROUP BY post_id"),
+      query<{ post_id: string }>("SELECT post_id::text FROM post_likes WHERE user_id = $1", [user.id]),
+      query<{ post_id: string }>("SELECT post_id::text FROM post_saves WHERE user_id = $1", [user.id]),
+      query<{ event_id: number }>("SELECT event_id FROM event_registrations WHERE user_id = $1", [user.id]),
+    ]);
+
+    return Response.json({
+      authenticated: true,
+      profile: {
+        userId: user.id,
+        displayName: user.displayName,
+        school: user.school,
+        grade: user.grade,
+        bio: user.bio,
+        avatar: user.avatar,
+        avatarTone: user.avatarTone,
+        verificationStatus: user.verificationStatus,
+        role: user.role,
+      },
+      posts: posts.rows.map((row) => ({
+        id: Number(row.id), author: row.display_name, school: row.school, time: relativeTime(row.created_at), avatar: row.avatar,
+        avatarTone: row.avatar_tone, category: row.category, helpType: row.help_type || undefined, title: row.title, body: row.body,
+        likes: Number(row.likes), comments: Number(row.comments), ownedByCurrentUser: row.user_id === user.id,
+        official: row.verification_status === "verified" && row.category === "园区新闻",
+      })),
+      comments: comments.rows.map((row) => ({
+        id: Number(row.id), postId: Number(row.post_id), author: row.display_name, school: row.school, time: relativeTime(row.created_at),
+        avatar: row.avatar, avatarTone: row.avatar_tone, body: row.body, likes: 0, replyTo: row.reply_to || undefined,
+        authorLiked: row.user_id === user.id,
+      })),
+      likeCounts: Object.fromEntries(likeCounts.rows.map((row) => [row.post_id, Number(row.count)])),
+      commentCounts: Object.fromEntries(commentCounts.rows.map((row) => [row.post_id, Number(row.count)])),
+      likedPostIds: liked.rows.map((row) => Number(row.post_id)),
+      savedPostIds: saved.rows.map((row) => Number(row.post_id)),
+      joinedEventIds: events.rows.map((row) => row.event_id),
+    });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    assertSameOrigin(request);
+    const user = await requireSessionUser(request);
+    const payload = await request.json() as Record<string, unknown>;
+    const action = cleanText(payload.action, 32);
+
+    if (action === "profile" || action === "verification") {
+      const displayName = cleanText(payload.displayName, 24);
+      const school = cleanText(payload.school, 80);
+      const grade = cleanText(payload.grade, 40);
+      const bio = cleanText(payload.bio, 160);
+      if (!displayName || !school) return Response.json({ error: "请填写昵称和学校。" }, { status: 400 });
+      const avatar = Array.from(displayName)[0] || "同";
+      await query(`UPDATE profiles SET display_name = $1, school = $2, grade = $3, bio = $4, avatar = $5,
+        verification_status = CASE WHEN $6 THEN 'pending' ELSE verification_status END, updated_at = NOW() WHERE user_id = $7`,
+        [displayName, school, grade, bio, avatar, action === "verification", user.id]);
+      return Response.json({ ok: true });
+    }
+
+    if (action === "post") {
+      const category = cleanText(payload.category, 24);
+      const helpType = cleanText(payload.helpType, 24);
+      const title = cleanText(payload.title, 80);
+      const body = cleanText(payload.body, 2000);
+      if (!channels.has(category) || !title || !body) return Response.json({ error: "帖子内容不完整。" }, { status: 400 });
+      const result = await query<{ id: string }>(`INSERT INTO community_posts (user_id, category, help_type, title, body)
+        VALUES ($1, $2, $3, $4, $5) RETURNING id::text`, [user.id, category, category === "园区互助" && helpTypes.has(helpType) ? helpType : null, title, body]);
+      await audit(user.id, "post.create", "post", result.rows[0]?.id || "unknown", { category });
+      return Response.json({ ok: true }, { status: 201 });
+    }
+
+    if (action === "comment") {
+      const postId = positiveInteger(payload.postId);
+      const body = cleanText(payload.body, 1000);
+      const replyTo = cleanText(payload.replyTo, 24);
+      if (!postId || !body) return Response.json({ error: "评论内容不完整。" }, { status: 400 });
+      const result = await query<{ id: string }>(`INSERT INTO community_comments (post_id, user_id, body, reply_to)
+        VALUES ($1, $2, $3, $4) RETURNING id::text`, [postId, user.id, body, replyTo || null]);
+      await audit(user.id, "comment.create", "comment", result.rows[0]?.id || "unknown", { postId });
+      return Response.json({ ok: true }, { status: 201 });
+    }
+
+    if (action === "like" || action === "save") {
+      const postId = positiveInteger(payload.postId);
+      if (!postId) return Response.json({ error: "帖子不存在。" }, { status: 400 });
+      const table = action === "like" ? "post_likes" : "post_saves";
+      const inserted = await query(`INSERT INTO ${table} (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING post_id`, [user.id, postId]);
+      if (!inserted.rowCount) await query(`DELETE FROM ${table} WHERE user_id = $1 AND post_id = $2`, [user.id, postId]);
+      return Response.json({ ok: true, active: Boolean(inserted.rowCount) });
+    }
+
+    if (action === "event") {
+      const eventId = positiveInteger(payload.eventId);
+      if (!eventId) return Response.json({ error: "活动不存在。" }, { status: 400 });
+      const inserted = await query("INSERT INTO event_registrations (user_id, event_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING event_id", [user.id, eventId]);
+      if (!inserted.rowCount) await query("DELETE FROM event_registrations WHERE user_id = $1 AND event_id = $2", [user.id, eventId]);
+      return Response.json({ ok: true, active: Boolean(inserted.rowCount) });
+    }
+
+    return Response.json({ error: "不支持的操作。" }, { status: 400 });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+async function audit(userId: string, action: string, entityType: string, entityId: string, detail: Record<string, unknown>) {
+  await query("INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, detail) VALUES ($1, $2, $3, $4, $5::jsonb)", [userId, action, entityType, entityId, JSON.stringify(detail)]);
+}
+
+function positiveInteger(value: unknown) {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function relativeTime(value: Date) {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 60000));
+  if (minutes < 1) return "刚刚";
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  return days < 7 ? `${days} 天前` : new Date(value).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });
+}

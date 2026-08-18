@@ -1,0 +1,52 @@
+services:
+  database:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lian_xiaoji
+      POSTGRES_USER: lian_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lian_app -d lian_xiaoji"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://lian_app:${POSTGRES_PASSWORD}@database:5432/lian_xiaoji
+      DATABASE_SSL: "false"
+      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY}
+      SESSION_PEPPER: ${SESSION_PEPPER}
+      ADMIN_BOOTSTRAP_PHONE: ${ADMIN_BOOTSTRAP_PHONE}
+      OPERATOR_NAME: ${OPERATOR_NAME}
+      PRIVACY_CONTACT: ${PRIVACY_CONTACT}
+      NODE_ENV: production
+    depends_on:
+      database:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
