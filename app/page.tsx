@@ -54,13 +54,13 @@ const initialPosts: Post[] = [
     id: 1, author: "周末不宅社", school: "中国传媒大学", time: "12 分钟前", avatar: "周", avatarTone: "mint",
     category: "周边旅行", title: "这个周六一起去分界洲岛吗？还差 2 个搭子 🏝️",
     body: "计划早上从园区拼车出发，下午看日落再回来。已有三位同学，想认识不同学校的新朋友！",
-    likes: 86, comments: 24, visual: "travel", visualEyebrow: "WEEKEND ESCAPE", visualTitle: "去看一场海岛日落", visualMeta: "分界洲岛 · 周六 08:30",
+    likes: 86, comments: 24, visual: "travel", visualEyebrow: "周末搭子", visualTitle: "去看一场海岛日落", visualMeta: "分界洲岛 · 周六 08:30",
   },
   {
     id: 2, author: "园区服务中心", school: "官方账号", time: "38 分钟前", avatar: "黎", avatarTone: "teal",
     category: "园区新闻", title: "本周校车时刻表调整：新增晚间 22:10 班次",
     body: "为方便晚间自习同学，8 月 19 日起，教学区至生活区末班车延后。请大家提前 5 分钟候车。",
-    likes: 132, comments: 18, visual: "news", visualEyebrow: "CAMPUS SHUTTLE", visualTitle: "晚间班次已更新", visualMeta: "8 月 19 日起执行", official: true,
+    likes: 132, comments: 18, visual: "news", visualEyebrow: "园区交通", visualTitle: "晚间班次已更新", visualMeta: "8 月 19 日起执行", official: true,
   },
   {
     id: 3, author: "阿黎吃不饱", school: "北京体育大学", time: "1 小时前", avatar: "吃", avatarTone: "sand",
@@ -72,7 +72,7 @@ const initialPosts: Post[] = [
     id: 4, author: "黎安羽毛球社", school: "跨校联合社团", time: "2 小时前", avatar: "羽", avatarTone: "blue",
     category: "社团组织", title: "零基础友好！周三晚羽毛球新手局开放报名",
     body: "我们提供球拍和基础教学，想运动、想认识新朋友都欢迎。限 16 人，场地费 AA。",
-    likes: 63, comments: 31, visual: "club", visualEyebrow: "NEW MEMBER NIGHT", visualTitle: "挥拍，也挥走陌生感", visualMeta: "风雨球场 · 周三 19:30",
+    likes: 63, comments: 31, visual: "club", visualEyebrow: "社团招新", visualTitle: "挥拍，也挥走陌生感", visualMeta: "风雨球场 · 周三 19:30",
   },
   {
     id: 5, author: "夏同学", school: "中央民族大学", time: "3 小时前", avatar: "夏", avatarTone: "rose",
@@ -178,15 +178,15 @@ export default function Home() {
             <p>校园身份审核，共建真实、友善的跨校社区。</p>
             <button onClick={() => setModal("rules")}>查看社区公约 <ChevronRight size={13} /></button>
           </div>
-          <p className="side-footer">隐私保护 · 举报中心<br />椰岛同学会 prototype · 2026</p>
+          <p className="side-footer">隐私保护 · 举报中心<br />椰岛同学会内测版 · 2026</p>
         </aside>
 
         <section className="feed" id="feed">
           <div className="welcome-panel">
             <div>
-              <span className="verified-pill"><TicketCheck size={13} /> 仅限园区学生</span>
-              <h1>下午好，林同学 <span aria-hidden="true">👋</span></h1>
-              <p>看看今天黎安国际教育创新试验区里，大家都在聊什么。</p>
+              <span className="verified-pill"><TicketCheck size={13} /> 园区学生社区 · 内测中</span>
+              <h1>今天园区里，有什么新鲜事？</h1>
+              <p>来自不同学校的同学，都在这里分享黎安生活。</p>
             </div>
             <button className="primary-button" onClick={() => setModal("composer")}><Plus size={17} /> 发布帖子</button>
           </div>
@@ -277,7 +277,7 @@ export default function Home() {
       {modal === "composer" && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
           <section className="modal composer-modal" role="dialog" aria-modal="true" aria-labelledby="composer-title" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><span>SHARE WITH CAMPUS</span><h2 id="composer-title">发布新帖子</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
+            <div className="modal-header"><div><span>发一条校园动态</span><h2 id="composer-title">发布新帖子</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
             <form onSubmit={publishPost}>
               <label>选择板块<select name="category" defaultValue={activeChannel === "全部" ? "园区日常" : activeChannel}>{channels.slice(1).map(({ name }) => <option key={name}>{name}</option>)}</select></label>
               <label>标题<input name="title" required maxLength={42} placeholder="一句话讲清楚你想聊什么" /></label>
@@ -292,7 +292,7 @@ export default function Home() {
       {modal === "map" && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
           <section className="modal map-modal" role="dialog" aria-modal="true" aria-labelledby="map-title" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><span>LI&apos;AN CAMPUS</span><h2 id="map-title">园区探索地图</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
+            <div className="modal-header"><div><span>在黎安不迷路</span><h2 id="map-title">园区探索地图</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
             <div className="map-layout">
               <div className="poi-list">
                 <label><Search size={15} /><input placeholder="搜索教学楼、食堂或设施" /></label>
@@ -312,7 +312,7 @@ export default function Home() {
       {modal === "verify" && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
           <section className="modal verify-modal" role="dialog" aria-modal="true" aria-labelledby="verify-title" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><span>STUDENT VERIFIED</span><h2 id="verify-title">校园身份认证</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
+            <div className="modal-header"><div><span>真实学生社区</span><h2 id="verify-title">校园身份认证</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
             <div className="verify-hero"><span><ShieldCheck size={26} /></span><div><strong>真实身份，只展示你愿意公开的部分</strong><p>学号和证件照片仅用于审核，其他用户只能看到学校与认证标识。</p></div></div>
             <div className="verify-grid">
               <div className="verify-steps">
@@ -323,12 +323,12 @@ export default function Home() {
                 <p className="privacy-note"><LockKeyhole size={14} /> 敏感材料审核后 7 天内自动删除</p>
               </div>
               <div className="price-box">
-                <span className="price-badge">学生友好价</span><p>认证服务费</p><strong><small>¥</small> 6 <em>/ 学期</em></strong>
+                <span className="price-badge">基础功能永久免费</span><p>学生校园认证</p><strong className="free-price">免费</strong>
                 <ul><li><Check size={13} /> 无广告浏览与发帖</li><li><Check size={13} /> 加入交友与社团板块</li><li><Check size={13} /> 身份徽章与举报优先处理</li></ul>
-                <button onClick={() => notify("演示版不收集证件，也不会产生费用")}><FileCheck2 size={16} /> 开始认证</button><small>不自动续费 · 困难学生可申请减免</small>
+                <button onClick={() => notify("演示版不收集证件，也不会产生费用")}><FileCheck2 size={16} /> 查看认证要求</button><small>不收费 · 不自动续费 · 审核材料定期删除</small>
               </div>
             </div>
-            <div className="org-price"><Crown size={17} /><div><strong>社团/学生组织认证：¥19.9 / 月</strong><p>包含官方主页、活动发布、报名管理和数据统计，首月免费。</p></div><button onClick={() => notify("已记录社团认证意向")}>了解更多</button></div>
+            <div className="org-price"><Crown size={17} /><div><strong>社团认证免费 · 活动工具 ¥9.9 / 月</strong><p>基础主页与招新免费；报名管理、数据统计可按月开通，也可 ¥79 / 年。</p></div><button onClick={() => notify("已记录社团认证意向")}>了解更多</button></div>
           </section>
         </div>
       )}
@@ -336,7 +336,7 @@ export default function Home() {
       {modal === "rules" && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
           <section className="modal rules-modal" role="dialog" aria-modal="true" aria-labelledby="rules-title" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><span>COMMUNITY FIRST</span><h2 id="rules-title">我们的社区公约</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
+            <div className="modal-header"><div><span>一起维护友善氛围</span><h2 id="rules-title">我们的社区公约</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
             <div className="rules-grid"><div><Heart size={20} /><strong>友善交流</strong><p>尊重每个学校、专业和个体的不同。</p></div><div><ShieldCheck size={20} /><strong>保护隐私</strong><p>不公开他人的联系方式、住址或证件。</p></div><div><CircleHelp size={20} /><strong>真实有用</strong><p>注明信息来源，不传播未经证实的消息。</p></div><div><Megaphone size={20} /><strong>商业透明</strong><p>推广与团购需明确标注，不刷屏、不诱导。</p></div></div>
             <button className="submit-button" onClick={() => setModal(null)}>我知道了</button>
           </section>
