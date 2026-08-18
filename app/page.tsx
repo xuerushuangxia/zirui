@@ -17,7 +17,8 @@ const Bell = symbolIcon("♢"), Bookmark = symbolIcon("◇"), Bus = symbolIcon("
   Search = symbolIcon("⌕"), Send = symbolIcon("↗"), ShieldCheck = symbolIcon("✓"), Sparkles = symbolIcon("✦"), TentTree = symbolIcon("△"),
   TicketCheck = symbolIcon("◉"), UserRound = symbolIcon("○"), Users = symbolIcon("◎"), UtensilsCrossed = symbolIcon("⊹"), X = symbolIcon("×");
 
-type Channel = "全部" | "园区日常" | "园区新闻" | "园区地图" | "美食推荐" | "恋爱交友" | "社团组织" | "周边旅行";
+type Channel = "全部" | "园区日常" | "园区新闻" | "园区地图" | "美食推荐" | "恋爱交友" | "社团组织" | "周边旅行" | "园区互助";
+type HelpType = "全部互助" | "失物招领" | "二手闲置" | "拼车搭子" | "临时求助";
 
 type Post = {
   id: number;
@@ -36,6 +37,7 @@ type Post = {
   visualTitle?: string;
   visualMeta?: string;
   official?: boolean;
+  helpType?: Exclude<HelpType, "全部互助">;
 };
 
 const channels: { name: Channel; count: string; icon: typeof Home }[] = [
@@ -47,7 +49,10 @@ const channels: { name: Channel; count: string; icon: typeof Home }[] = [
   { name: "恋爱交友", count: "668", icon: Heart },
   { name: "社团组织", count: "245", icon: Users },
   { name: "周边旅行", count: "501", icon: TentTree },
+  { name: "园区互助", count: "164", icon: CircleHelp },
 ];
+
+const helpTypes: HelpType[] = ["全部互助", "失物招领", "二手闲置", "拼车搭子", "临时求助"];
 
 const initialPosts: Post[] = [
   {
@@ -80,6 +85,24 @@ const initialPosts: Post[] = [
     body: "研一，慢热但好聊。最近在循环房东的猫和落日飞车，如果你也喜欢散步看海，可以从一杯咖啡开始。",
     likes: 98, comments: 42,
   },
+  {
+    id: 6, author: "许同学", school: "天津大学", time: "25 分钟前", avatar: "许", avatarTone: "blue",
+    category: "园区互助", helpType: "失物招领", title: "共享图书馆捡到一张校园卡，已交到一楼服务台",
+    body: "卡面姓名已做遮挡，失主可以带本人有效证件去服务台核对领取。请不要在评论区公开学号或联系方式。",
+    likes: 41, comments: 9,
+  },
+  {
+    id: 7, author: "梁同学", school: "北京邮电大学", time: "52 分钟前", avatar: "梁", avatarTone: "sand",
+    category: "园区互助", helpType: "二手闲置", title: "出一盏宿舍书桌灯，九成新，35 元可园区面交",
+    body: "三档亮度、Type-C 供电，搬宿舍用不上了。生活区或教学区都可以约时间当面确认后再交易。",
+    likes: 18, comments: 12,
+  },
+  {
+    id: 8, author: "周末回家", school: "中央民族大学", time: "1 小时前", avatar: "车", avatarTone: "mint",
+    category: "园区互助", helpType: "拼车搭子", title: "周五 17:40 从园区去陵水站，还差两位同学",
+    body: "18:36 的动车，计划提前约一小时出发，车费大家按平台订单均摊。只在园区公共区域集合。",
+    likes: 27, comments: 15,
+  },
 ];
 
 const points = [
@@ -92,6 +115,7 @@ const points = [
 export default function Home() {
   const [activeChannel, setActiveChannel] = useState<Channel>("全部");
   const [activeTab, setActiveTab] = useState("推荐");
+  const [helpFilter, setHelpFilter] = useState<HelpType>("全部互助");
   const [query, setQuery] = useState("");
   const [posts, setPosts] = useState(initialPosts);
   const [liked, setLiked] = useState<number[]>([]);
@@ -102,12 +126,13 @@ export default function Home() {
 
   const visiblePosts = useMemo(() => {
     let result = activeChannel === "全部" ? posts : posts.filter((post) => post.category === activeChannel);
+    if (activeChannel === "园区互助" && helpFilter !== "全部互助") result = result.filter((post) => post.helpType === helpFilter);
     const keyword = query.trim().toLowerCase();
-    if (keyword) result = result.filter((post) => `${post.title}${post.body}${post.author}${post.school}${post.category}`.toLowerCase().includes(keyword));
+    if (keyword) result = result.filter((post) => `${post.title}${post.body}${post.author}${post.school}${post.category}${post.helpType || ""}`.toLowerCase().includes(keyword));
     if (activeTab === "最新") return [...result].sort((a, b) => b.id - a.id);
     if (activeTab === "关注") return result.filter((post) => post.official || [1, 4].includes(post.id));
     return result;
-  }, [activeChannel, activeTab, posts, query]);
+  }, [activeChannel, activeTab, helpFilter, posts, query]);
 
   function notify(message: string) {
     setToast(message);
@@ -126,6 +151,13 @@ export default function Home() {
 
   function chooseChannel(channel: Channel) {
     setActiveChannel(channel);
+    if (channel !== "园区互助") setHelpFilter("全部互助");
+    document.querySelector("#feed")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function chooseHelp(type: HelpType) {
+    setActiveChannel("园区互助");
+    setHelpFilter(type);
     document.querySelector("#feed")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -135,8 +167,9 @@ export default function Home() {
     const title = String(data.get("title") || "").trim();
     const body = String(data.get("body") || "").trim();
     const category = String(data.get("category") || "园区日常") as Channel;
+    const helpType = String(data.get("helpType") || "临时求助") as Exclude<HelpType, "全部互助">;
     if (!title || !body) return;
-    setPosts((current) => [{ id: Date.now(), author: "林同学", school: "已认证园区学生", time: "刚刚", avatar: "林", avatarTone: "sand", category, title, body, likes: 0, comments: 0 }, ...current]);
+    setPosts((current) => [{ id: Date.now(), author: "林同学", school: "已认证园区学生", time: "刚刚", avatar: "林", avatarTone: "sand", category, helpType: category === "园区互助" ? helpType : undefined, title, body, likes: 0, comments: 0 }, ...current]);
     setActiveChannel("全部");
     setActiveTab("最新");
     setModal(null);
@@ -147,8 +180,8 @@ export default function Home() {
     <main className="app-shell" id="top">
       <header className="topbar">
         <button className="mobile-menu icon-button" aria-label="打开板块菜单" title="板块菜单"><Menu size={20} /></button>
-        <a className="brand" href="#top" aria-label="椰岛同学会首页">
-          <span className="brand-mark">屿</span><span>椰岛同学会</span>
+        <a className="brand" href="#top" aria-label="黎安校际首页">
+          <span className="brand-mark">黎</span><span>黎安校际</span>
         </a>
         <label className="search">
           <Search size={17} aria-hidden="true" />
@@ -178,15 +211,15 @@ export default function Home() {
             <p>校园身份审核，共建真实、友善的跨校社区。</p>
             <button onClick={() => setModal("rules")}>查看社区公约 <ChevronRight size={13} /></button>
           </div>
-          <p className="side-footer">隐私保护 · 举报中心<br />椰岛同学会内测版 · 2026</p>
+          <p className="side-footer">隐私保护 · 举报中心<br />黎安校际内测版 · 2026</p>
         </aside>
 
         <section className="feed" id="feed">
           <div className="welcome-panel">
             <div>
-              <span className="verified-pill"><TicketCheck size={13} /> 园区学生社区 · 内测中</span>
+              <span className="verified-pill"><TicketCheck size={13} /> 黎安多校学生社区 · 内测中</span>
               <h1>今天园区里，有什么新鲜事？</h1>
-              <p>来自不同学校的同学，都在这里分享黎安生活。</p>
+              <p>在黎安，连接每一种校园生活。</p>
             </div>
             <button className="primary-button" onClick={() => setModal("composer")}><Plus size={17} /> 发布帖子</button>
           </div>
@@ -194,6 +227,13 @@ export default function Home() {
           <div className="mobile-channel-strip" aria-label="快速选择板块">
             {channels.slice(1).map(({ name }) => <button key={name} onClick={() => chooseChannel(name)} className={activeChannel === name ? "active" : ""}>{name}</button>)}
           </div>
+
+          {activeChannel === "园区互助" && (
+            <div className="help-filter-strip" aria-label="筛选互助类型">
+              <span className="help-filter-label"><CircleHelp size={15} /> 园区互助</span>
+              <div className="help-filter-buttons">{helpTypes.map((type) => <button key={type} className={helpFilter === type ? "active" : ""} onClick={() => setHelpFilter(type)}>{type}</button>)}</div>
+            </div>
+          )}
 
           <div className="feed-controls">
             <div className="feed-tabs" role="tablist" aria-label="帖子排序">
@@ -210,6 +250,7 @@ export default function Home() {
                 <div className="post-header">
                   <span className={`post-avatar ${post.avatarTone}`}>{post.avatar}</span>
                   <div className="post-author"><strong>{post.author} {post.official && <span className="official-check"><Check size={9} /></span>}</strong><small>{post.school} · {post.time}</small></div>
+                  {post.helpType && <span className="help-badge">{post.helpType}</span>}
                   <span className={`topic-tag tag-${post.category}`}># {post.category}</span>
                   <button className="more-button" aria-label="更多操作" title="更多操作" onClick={() => notify("可以举报、屏蔽或复制链接")}><MoreHorizontal size={18} /></button>
                 </div>
@@ -242,6 +283,15 @@ export default function Home() {
           <button className="rail-card identity-card" onClick={() => setModal("verify")}>
             <span className="identity-icon"><ShieldCheck size={20} /></span><span><strong>校园身份已认证</strong><small>跨校交流更安心</small></span><ChevronRight size={15} />
           </button>
+          <section className="rail-card quick-help-card">
+            <div className="section-heading"><h2><CircleHelp size={15} /> 园区互助</h2><button onClick={() => chooseHelp("全部互助")}>查看全部 <ChevronRight size={12} /></button></div>
+            <div className="quick-help-grid">
+              <button onClick={() => chooseHelp("失物招领")}><span>寻</span>失物招领</button>
+              <button onClick={() => chooseHelp("二手闲置")}><span>换</span>二手闲置</button>
+              <button onClick={() => chooseHelp("拼车搭子")}><span>行</span>拼车搭子</button>
+              <button onClick={() => chooseHelp("临时求助")}><span>帮</span>临时求助</button>
+            </div>
+          </section>
           <section className="rail-card">
             <div className="section-heading"><h2><Sparkles size={15} /> 园区热榜</h2><button onClick={() => notify("热榜已更新")}><RefreshCw size={12} /> 换一换</button></div>
             <ol className="hot-list">
@@ -280,6 +330,7 @@ export default function Home() {
             <div className="modal-header"><div><span>发一条校园动态</span><h2 id="composer-title">发布新帖子</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
             <form onSubmit={publishPost}>
               <label>选择板块<select name="category" defaultValue={activeChannel === "全部" ? "园区日常" : activeChannel}>{channels.slice(1).map(({ name }) => <option key={name}>{name}</option>)}</select></label>
+              <label>互助类型（选择园区互助时生效）<select name="helpType" defaultValue={helpFilter === "全部互助" ? "临时求助" : helpFilter}>{helpTypes.slice(1).map((type) => <option key={type}>{type}</option>)}</select></label>
               <label>标题<input name="title" required maxLength={42} placeholder="一句话讲清楚你想聊什么" /></label>
               <label>正文<textarea name="body" required maxLength={500} rows={5} placeholder="分享细节，让更多同学参与讨论…" /></label>
               <div className="composer-tools"><button type="button" onClick={() => notify("正式版可上传最多 9 张图片")}><ImagePlus size={17} /> 添加图片</button><span>友善发言，保护个人隐私</span></div>
@@ -313,7 +364,7 @@ export default function Home() {
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
           <section className="modal verify-modal" role="dialog" aria-modal="true" aria-labelledby="verify-title" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-header"><div><span>真实学生社区</span><h2 id="verify-title">校园身份认证</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
-            <div className="verify-hero"><span><ShieldCheck size={26} /></span><div><strong>真实身份，只展示你愿意公开的部分</strong><p>学号和证件照片仅用于审核，其他用户只能看到学校与认证标识。</p></div></div>
+            <div className="verify-hero"><span><ShieldCheck size={26} /></span><div><strong>真实身份，只展示你愿意公开的部分</strong><p>小额认证费用于减少批量假账号和重复申请；是否为园区学生，仍以在读材料人工审核为准。</p></div></div>
             <div className="verify-grid">
               <div className="verify-steps">
                 <h3>认证流程</h3>
@@ -323,9 +374,9 @@ export default function Home() {
                 <p className="privacy-note"><LockKeyhole size={14} /> 敏感材料审核后 7 天内自动删除</p>
               </div>
               <div className="price-box">
-                <span className="price-badge">基础功能永久免费</span><p>学生校园认证</p><strong className="free-price">免费</strong>
+                <span className="price-badge">轻门槛 · 不自动续费</span><p>学生校园认证</p><strong><small>¥</small> 3.9 <em>/ 学年</em></strong>
                 <ul><li><Check size={13} /> 无广告浏览与发帖</li><li><Check size={13} /> 加入交友与社团板块</li><li><Check size={13} /> 身份徽章与举报优先处理</li></ul>
-                <button onClick={() => notify("演示版不收集证件，也不会产生费用")}><FileCheck2 size={16} /> 查看认证要求</button><small>不收费 · 不自动续费 · 审核材料定期删除</small>
+                <button onClick={() => notify("演示版不收集证件，也不会产生费用")}><FileCheck2 size={16} /> 提交认证</button><small>审核不通过原路退还 · 困难学生可申请减免</small>
               </div>
             </div>
             <div className="org-price"><Crown size={17} /><div><strong>社团认证免费 · 活动工具 ¥9.9 / 月</strong><p>基础主页与招新免费；报名管理、数据统计可按月开通，也可 ¥79 / 年。</p></div><button onClick={() => notify("已记录社团认证意向")}>了解更多</button></div>
