@@ -16,7 +16,10 @@ export async function generateMetadata(): Promise<Metadata> {
     metadataBase: new URL(origin),
     title,
     description,
-    icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
+    manifest: "/manifest.webmanifest",
+    themeColor: "#087b72",
+    appleWebApp: { capable: true, title: "黎安校际", statusBarStyle: "default" },
+    icons: { icon: "/favicon.svg", shortcut: "/favicon.svg", apple: "/favicon.svg" },
     openGraph: { title, description, type: "website", locale: "zh_CN", siteName: "黎安校际", url: origin, images: [{ url: image, width: 1732, height: 908, alt: "黎安校际——在黎安，连接每一种校园生活" }] },
     twitter: { card: "summary_large_image", title, description, images: [image] },
   };

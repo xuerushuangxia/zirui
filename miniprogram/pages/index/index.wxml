@@ -1,0 +1,32 @@
+<view class="page-shell">
+  <view class="safe-top"></view>
+  <view class="topbar">
+    <view class="brand"><view class="logo"><view class="sun"></view><view class="bridge"></view><view class="wave one"></view><view class="wave two"></view></view><text>黎安校际</text></view>
+    <view class="verified">已认证</view>
+  </view>
+
+  <block wx:if="{{activeTab === '首页'}}">
+    <view class="hero"><text class="pill">黎安多校学生社区</text><text class="hero-title">今天园区里，有什么新鲜事？</text><text class="hero-sub">在黎安，连接每一种校园生活。</text><button bindtap="compose">＋</button></view>
+    <scroll-view class="channels" scroll-x enhanced show-scrollbar="false"><view class="channel-row"><button wx:for="{{channels}}" wx:key="*this" data-name="{{item}}" bindtap="chooseChannel" class="{{activeChannel === item ? 'active' : ''}}">{{item}}</button></view></scroll-view>
+    <view class="feed-head"><text>推荐动态</text><text>{{filteredPosts.length}} 条</text></view>
+    <view class="post-list">
+      <view class="post" wx:for="{{filteredPosts}}" wx:key="id">
+        <view class="post-head"><view class="avatar tone-{{index % 4}}">{{item.avatar}}</view><view class="author"><text>{{item.author}} <text wx:if="{{item.official}}" class="official">✓</text></text><text>{{item.school}} · {{item.time}}</text></view><text class="tag"># {{item.category}}</text></view>
+        <text class="post-title">{{item.title}}</text><text class="post-body">{{item.body}}</text>
+        <view class="post-actions"><button data-id="{{item.id}}" bindtap="toggleLike" class="{{liked.includes(item.id) ? 'liked' : ''}}">♡ {{item.likes + (liked.includes(item.id) ? 1 : 0)}}</button><button data-count="{{item.comments}}" bindtap="openComments">◌ {{item.comments}}</button><button>↗ 分享</button></view>
+      </view>
+    </view>
+  </block>
+
+  <block wx:elif="{{activeTab === '活动'}}">
+    <view class="section-title"><text>活动日历</text><text>本周跨校活动</text></view>
+    <view class="event-list"><view class="event" wx:for="{{events}}" wx:key="id"><view class="event-day"><text>8月</text><text>{{item.day}}</text></view><view class="event-main"><text class="event-tag">{{item.category}}</text><text>{{item.title}}</text><text>{{item.place}} · {{item.time}}</text><text>{{item.joined + (joined.includes(item.id) ? 1 : 0)}}/{{item.capacity}} 人</text></view><button data-id="{{item.id}}" bindtap="toggleJoin" class="{{joined.includes(item.id) ? 'joined' : ''}}">{{joined.includes(item.id) ? '已报名' : '报名'}}</button></view></view>
+  </block>
+
+  <block wx:else>
+    <view class="profile"><view class="profile-avatar">林<text>✓</text></view><text class="profile-name">林同学 · 已认证</text><text>中国传媒大学 · 2025 级研究生</text><view class="profile-stats"><text><b>1</b>动态</text><text><b>128</b>获赞</text><text><b>0</b>收藏</text><text><b>16</b>关注</text></view></view>
+    <view class="profile-card"><text>我的功能</text><view><text>我的动态</text><text>›</text></view><view><text>我的收藏</text><text>›</text></view><view><text>校园身份认证</text><text>已通过</text></view></view>
+  </block>
+
+  <view class="bottom-nav"><button data-tab="首页" bindtap="switchTab" class="{{activeTab === '首页' ? 'active' : ''}}"><text>⌂</text><text>首页</text></button><button data-tab="活动" bindtap="switchTab" class="{{activeTab === '活动' ? 'active' : ''}}"><text>✦</text><text>活动</text></button><button class="create" bindtap="compose">＋</button><button bindtap="compose"><text>○</text><text>消息</text></button><button data-tab="我的" bindtap="switchTab" class="{{activeTab === '我的' ? 'active' : ''}}"><text>◎</text><text>我的</text></button></view>
+</view>

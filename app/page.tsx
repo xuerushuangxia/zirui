@@ -1,6 +1,8 @@
 "use client";
 
-import { FormEvent, useMemo, useState, type CSSProperties } from "react";
+import { FormEvent, useEffect, useMemo, useState, type CSSProperties } from "react";
+
+type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
 type IconProps = { size?: number; className?: string; style?: CSSProperties; fill?: string; strokeWidth?: number };
 function symbolIcon(glyph: string) {
@@ -202,9 +204,10 @@ export default function Home() {
   const [profileTab, setProfileTab] = useState<"动态" | "收藏">("动态");
   const [eventFilter, setEventFilter] = useState<"全部" | CampusEvent["category"]>("全部");
   const [joinedEvents, setJoinedEvents] = useState<number[]>([]);
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [liked, setLiked] = useState<number[]>([]);
   const [saved, setSaved] = useState<number[]>([]);
-  const [modal, setModal] = useState<"composer" | "comments" | "events" | "inbox" | "notifications" | "profile" | "map" | "verify" | "rules" | null>(null);
+  const [modal, setModal] = useState<"composer" | "comments" | "events" | "inbox" | "notifications" | "platforms" | "profile" | "map" | "verify" | "rules" | null>(null);
   const [mapPoint, setMapPoint] = useState(0);
   const [toast, setToast] = useState("");
 
@@ -224,6 +227,13 @@ export default function Home() {
   const myPosts = posts.filter((post) => post.author === "林同学");
   const savedPosts = posts.filter((post) => saved.includes(post.id));
   const visibleEvents = eventFilter === "全部" ? campusEvents : campusEvents.filter((event) => event.category === eventFilter);
+
+  useEffect(() => {
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    const captureInstall = (event: Event) => { event.preventDefault(); setInstallPrompt(event as InstallPromptEvent); };
+    window.addEventListener("beforeinstallprompt", captureInstall);
+    return () => window.removeEventListener("beforeinstallprompt", captureInstall);
+  }, []);
 
   function notify(message: string) {
     setToast(message);
@@ -296,6 +306,17 @@ export default function Home() {
     notify(isJoined ? "已取消报名" : "报名成功，活动提醒已加入通知");
   }
 
+  async function installWebApp() {
+    if (!installPrompt) {
+      notify("可在浏览器菜单中选择“安装应用”或“添加到主屏幕”");
+      return;
+    }
+    await installPrompt.prompt();
+    const result = await installPrompt.userChoice;
+    if (result.outcome === "accepted") notify("黎安校际已开始安装");
+    setInstallPrompt(null);
+  }
+
   function publishPost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -324,6 +345,7 @@ export default function Home() {
           {query ? <button className="clear-search" onClick={() => setQuery("")} type="button" aria-label="清空搜索"><X size={15} /></button> : <kbd>⌘ K</kbd>}
         </label>
         <nav className="top-actions" aria-label="账户操作">
+          <button className="platform-top-button" onClick={() => setModal("platforms")}><span>▦</span> 多端</button>
           <button className="icon-button tooltip has-count" data-tip="私信" aria-label="私信" onClick={openInbox}><CommentThreadIcon size={19} /><b>{chats.reduce((sum, chat) => sum + chat.unread, 0)}</b></button>
           <button className={`icon-button tooltip ${unreadNotifications ? "has-dot" : ""}`} data-tip="通知" aria-label="通知" onClick={() => setModal("notifications")}><NotificationIcon size={19} /></button>
           <button className="avatar-button tooltip" data-tip="个人主页" aria-label="打开个人资料" onClick={() => setModal("profile")}>林</button>
@@ -558,6 +580,21 @@ export default function Home() {
                 <form className="message-composer" onSubmit={sendMessage}><input name="message" required maxLength={200} autoComplete="off" placeholder="输入消息，注意保护个人隐私…" /><button type="submit" aria-label="发送消息"><Send size={16} /></button></form>
               </section>
             </div>
+          </section>
+        </div>
+      )}
+
+      {modal === "platforms" && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
+          <section className="modal platforms-modal" role="dialog" aria-modal="true" aria-labelledby="platforms-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header"><div><span>一个社区，三种使用方式</span><h2 id="platforms-title">黎安校际多端入口</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
+            <div className="platform-intro"><strong>内容、身份与关系保持一致</strong><p>网页版适合浏览和管理，小程序适合微信内快速使用，App 面向高频消息、活动和地图体验。</p></div>
+            <div className="platform-grid">
+              <article className="platform-card featured"><span className="platform-symbol web-symbol">WEB</span><div><small>当前版本</small><h3>网页 · Web App</h3><p>电脑与手机浏览器均可使用，也可以安装到桌面或主屏幕。</p></div><button onClick={installWebApp}>{installPrompt ? "立即安装" : "查看安装方式"}</button></article>
+              <article className="platform-card"><span className="platform-symbol mini-symbol">微</span><div><small>开发版已创建</small><h3>微信小程序</h3><p>原生小程序项目，包含板块筛选、帖子流、点赞与底部导航。</p></div><button onClick={() => notify("使用微信开发者工具导入 miniprogram 项目即可预览")}>开发版说明</button></article>
+              <article className="platform-card"><span className="platform-symbol app-symbol">APP</span><div><small>Expo 测试版</small><h3>iOS · Android App</h3><p>统一移动端首页、活动与个人中心，可继续接入推送和原生地图。</p></div><button onClick={() => notify("App 源码已准备，可用 Expo 在手机上运行")}>测试版说明</button></article>
+            </div>
+            <div className="platform-footnote"><ShieldCheck size={14} /><span>正式上架前仍需配置微信主体、隐私协议、App 签名与商店开发者账号。</span></div>
           </section>
         </div>
       )}
