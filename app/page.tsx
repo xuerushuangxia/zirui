@@ -9,6 +9,10 @@ function symbolIcon(glyph: string) {
   };
 }
 
+function CommentThreadIcon({ size = 17, className = "", style }: IconProps) {
+  return <span className={`comment-thread-icon ${className}`} style={{ width: size, height: size, ...style }} aria-hidden="true"><i /><i /><i /></span>;
+}
+
 const Bell = symbolIcon("♢"), Bookmark = symbolIcon("◇"), Bus = symbolIcon("▰"), Check = symbolIcon("✓"), ChevronRight = symbolIcon("›"),
   CircleHelp = symbolIcon("?"), Club = symbolIcon("◎"), Coffee = symbolIcon("☕"), Compass = symbolIcon("✦"), Crown = symbolIcon("♕"),
   FileCheck2 = symbolIcon("▣"), Heart = symbolIcon("♡"), HomeIcon = symbolIcon("⌂"), ImagePlus = symbolIcon("▧"), LocateFixed = symbolIcon("⌖"),
@@ -38,6 +42,20 @@ type Post = {
   visualMeta?: string;
   official?: boolean;
   helpType?: Exclude<HelpType, "全部互助">;
+};
+
+type CommunityComment = {
+  id: number;
+  postId: number;
+  author: string;
+  school: string;
+  time: string;
+  avatar: string;
+  avatarTone: string;
+  body: string;
+  likes: number;
+  replyTo?: string;
+  authorLiked?: boolean;
 };
 
 const channels: { name: Channel; count: string; icon: typeof Home }[] = [
@@ -105,6 +123,17 @@ const initialPosts: Post[] = [
   },
 ];
 
+const initialComments: CommunityComment[] = [
+  { id: 101, postId: 1, author: "江同学", school: "天津大学", time: "8 分钟前", avatar: "江", avatarTone: "blue", body: "我和室友两个人想去，可以一起拼车。方便的话发一下大致预算和返程时间？", likes: 12 },
+  { id: 102, postId: 1, author: "周末不宅社", school: "中国传媒大学", time: "5 分钟前", avatar: "周", avatarTone: "mint", body: "可以！往返车费预计人均 55 元左右，晚七点前回园区，我稍后把完整行程放在置顶评论。", likes: 9, replyTo: "江同学", authorLiked: true },
+  { id: 201, postId: 2, author: "程同学", school: "北京邮电大学", time: "19 分钟前", avatar: "程", avatarTone: "sand", body: "晚班车周末也有吗？如果周五实验结束得晚，这一班很有用。", likes: 7 },
+  { id: 202, postId: 2, author: "园区服务中心", school: "官方账号", time: "13 分钟前", avatar: "黎", avatarTone: "teal", body: "周五、周六均正常运行，法定节假日调整会提前在园区新闻板块通知。", likes: 15, replyTo: "程同学", authorLiked: true },
+  { id: 301, postId: 3, author: "唐同学", school: "中央民族大学", time: "34 分钟前", avatar: "唐", avatarTone: "rose", body: "加一点黄灯笼辣椒更香，不过第一次吃建议少放，后劲挺足。", likes: 23 },
+  { id: 601, postId: 6, author: "园区服务台", school: "园区公共服务", time: "16 分钟前", avatar: "服", avatarTone: "teal", body: "已登记保管。失主请在今晚 21:30 前到共享图书馆一楼服务台核验领取。", likes: 18, authorLiked: true },
+  { id: 701, postId: 7, author: "孟同学", school: "中国传媒大学", time: "31 分钟前", avatar: "孟", avatarTone: "mint", body: "想要，今晚八点教学区可以看看吗？如果没问题就直接带走。", likes: 3 },
+  { id: 801, postId: 8, author: "顾同学", school: "北京体育大学", time: "42 分钟前", avatar: "顾", avatarTone: "blue", body: "同一班动车，算我一个。建议在图书馆门口集合，位置更好找。", likes: 6 },
+];
+
 const points = [
   { name: "共享图书馆", type: "学习", detail: "开放至 23:00 · 当前较空", x: "48%", y: "38%", icon: "书" },
   { name: "二食堂", type: "美食", detail: "营业至 21:30 · 海南粉推荐", x: "25%", y: "67%", icon: "食" },
@@ -118,9 +147,13 @@ export default function Home() {
   const [helpFilter, setHelpFilter] = useState<HelpType>("全部互助");
   const [query, setQuery] = useState("");
   const [posts, setPosts] = useState(initialPosts);
+  const [comments, setComments] = useState(initialComments);
+  const [commentLikes, setCommentLikes] = useState<number[]>([]);
+  const [commentPostId, setCommentPostId] = useState<number | null>(null);
+  const [replyTo, setReplyTo] = useState("");
   const [liked, setLiked] = useState<number[]>([]);
   const [saved, setSaved] = useState<number[]>([]);
-  const [modal, setModal] = useState<"composer" | "map" | "verify" | "rules" | null>(null);
+  const [modal, setModal] = useState<"composer" | "comments" | "map" | "verify" | "rules" | null>(null);
   const [mapPoint, setMapPoint] = useState(0);
   const [toast, setToast] = useState("");
 
@@ -133,6 +166,8 @@ export default function Home() {
     if (activeTab === "关注") return result.filter((post) => post.official || [1, 4].includes(post.id));
     return result;
   }, [activeChannel, activeTab, helpFilter, posts, query]);
+  const selectedCommentPost = posts.find((post) => post.id === commentPostId);
+  const selectedComments = comments.filter((comment) => comment.postId === commentPostId);
 
   function notify(message: string) {
     setToast(message);
@@ -161,6 +196,25 @@ export default function Home() {
     document.querySelector("#feed")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  function openComments(postId: number) {
+    setCommentPostId(postId);
+    setReplyTo("");
+    setModal("comments");
+  }
+
+  function submitComment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!commentPostId) return;
+    const form = event.currentTarget;
+    const body = String(new FormData(form).get("comment") || "").trim();
+    if (!body) return;
+    setComments((current) => [{ id: Date.now(), postId: commentPostId, author: "林同学", school: "已认证园区学生", time: "刚刚", avatar: "林", avatarTone: "sand", body, likes: 0, replyTo: replyTo || undefined }, ...current]);
+    setPosts((current) => current.map((post) => post.id === commentPostId ? { ...post, comments: post.comments + 1 } : post));
+    setReplyTo("");
+    form.reset();
+    notify("评论发布成功");
+  }
+
   function publishPost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -181,7 +235,7 @@ export default function Home() {
       <header className="topbar">
         <button className="mobile-menu icon-button" aria-label="打开板块菜单" title="板块菜单"><Menu size={20} /></button>
         <a className="brand" href="#top" aria-label="黎安校际首页">
-          <span className="brand-mark">黎</span><span>黎安校际</span>
+          <span className="brand-mark" aria-hidden="true"><i className="brand-sun" /><i className="brand-bridge" /><i className="brand-tide tide-one" /><i className="brand-tide tide-two" /></span><span>黎安校际</span>
         </a>
         <label className="search">
           <Search size={17} aria-hidden="true" />
@@ -268,7 +322,7 @@ export default function Home() {
                 <footer>
                   <div>
                     <button className={liked.includes(post.id) ? "liked" : ""} onClick={() => toggleLike(post.id)} aria-label={liked.includes(post.id) ? "取消点赞" : "点赞"}><Heart size={17} fill={liked.includes(post.id) ? "currentColor" : "none"} /> {post.likes + (liked.includes(post.id) ? 1 : 0)}</button>
-                    <button onClick={() => notify("评论区将在正式版接入")} aria-label="查看评论"><MessageCircle size={17} /> {post.comments}</button>
+                    <button onClick={() => openComments(post.id)} aria-label={`查看${post.comments}条评论`}><CommentThreadIcon size={17} /> {post.comments}</button>
                     <button onClick={() => notify("帖子链接已准备好分享")} aria-label="分享帖子"><Send size={16} /> 分享</button>
                   </div>
                   <button className={saved.includes(post.id) ? "saved" : ""} onClick={() => toggleSave(post.id)} aria-label={saved.includes(post.id) ? "取消收藏" : "收藏"}><Bookmark size={17} fill={saved.includes(post.id) ? "currentColor" : "none"} /></button>
@@ -360,6 +414,33 @@ export default function Home() {
         </div>
       )}
 
+      {modal === "comments" && selectedCommentPost && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
+          <section className="modal comments-modal" role="dialog" aria-modal="true" aria-labelledby="comments-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header"><div><span>{selectedCommentPost.comments} 条讨论</span><h2 id="comments-title">评论区</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
+            <div className="comment-context"><span># {selectedCommentPost.category}{selectedCommentPost.helpType ? ` · ${selectedCommentPost.helpType}` : ""}</span><strong>{selectedCommentPost.title}</strong><p>{selectedCommentPost.body}</p></div>
+            <div className="comment-list">
+              {selectedComments.length > 0 ? selectedComments.map((comment) => {
+                const isLiked = commentLikes.includes(comment.id);
+                return <article className="comment-item" key={comment.id}>
+                  <span className={`post-avatar ${comment.avatarTone}`}>{comment.avatar}</span>
+                  <div className="comment-content">
+                    <header><strong>{comment.author}{comment.authorLiked && <span className="author-badge">作者</span>}</strong><small>{comment.school} · {comment.time}</small></header>
+                    <p>{comment.replyTo && <span className="reply-target">回复 @{comment.replyTo}：</span>}{comment.body}</p>
+                    <footer><button onClick={() => setCommentLikes((current) => isLiked ? current.filter((id) => id !== comment.id) : [...current, comment.id])} className={isLiked ? "liked" : ""}><Heart size={14} fill={isLiked ? "currentColor" : "none"} /> {comment.likes + (isLiked ? 1 : 0)}</button><button onClick={() => { setReplyTo(comment.author); window.setTimeout(() => document.querySelector<HTMLTextAreaElement>("#comment-input")?.focus(), 0); }}>回复</button></footer>
+                  </div>
+                </article>;
+              }) : <div className="comment-empty"><CommentThreadIcon size={28} /><strong>还没有同学留言</strong><span>来做第一个认真回复的人吧。</span></div>}
+            </div>
+            <form className="comment-composer" onSubmit={submitComment}>
+              {replyTo && <button type="button" className="replying-to" onClick={() => setReplyTo("")}>回复 @{replyTo} <X size={11} /></button>}
+              <div><span className="post-avatar sand">林</span><textarea id="comment-input" name="comment" required maxLength={280} rows={2} placeholder={replyTo ? `回复 @${replyTo}，友善交流…` : "写下你的看法，友善交流…"} /><button type="submit"><Send size={15} /> 发布</button></div>
+              <small>请勿公开本人或他人的学号、电话、住址等隐私信息</small>
+            </form>
+          </section>
+        </div>
+      )}
+
       {modal === "verify" && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
           <section className="modal verify-modal" role="dialog" aria-modal="true" aria-labelledby="verify-title" onMouseDown={(event) => event.stopPropagation()}>
@@ -376,7 +457,7 @@ export default function Home() {
               <div className="price-box">
                 <span className="price-badge">轻门槛 · 不自动续费</span><p>学生校园认证</p><strong><small>¥</small> 3.9 <em>/ 学年</em></strong>
                 <ul><li><Check size={13} /> 无广告浏览与发帖</li><li><Check size={13} /> 加入交友与社团板块</li><li><Check size={13} /> 身份徽章与举报优先处理</li></ul>
-                <button onClick={() => notify("演示版不收集证件，也不会产生费用")}><FileCheck2 size={16} /> 提交认证</button><small>审核不通过原路退还 · 困难学生可申请减免</small>
+                <button onClick={() => notify("演示版不收集证件，也不会产生费用")}><FileCheck2 size={16} /> 提交认证</button><small>审核不通过原路退还 · 不自动续费</small>
               </div>
             </div>
             <div className="org-price"><Crown size={17} /><div><strong>社团认证免费 · 活动工具 ¥9.9 / 月</strong><p>基础主页与招新免费；报名管理、数据统计可按月开通，也可 ¥79 / 年。</p></div><button onClick={() => notify("已记录社团认证意向")}>了解更多</button></div>
