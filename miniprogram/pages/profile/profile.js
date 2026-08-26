@@ -27,6 +27,15 @@ Page({
     finally { this.setData({ saving: false }); }
   },
   copyAdmin() { wx.setClipboardData({ data: `${app.globalData.apiBase}/admin`, success: () => wx.showToast({ title: "后台地址已复制", icon: "success" }) }); },
+  requestDeletion() {
+    wx.showModal({ title: "申请注销账号", editable: true, placeholderText: "可填写注销原因", content: "", confirmText: "提交申请", confirmColor: "#c34b59", success: async (result) => {
+      if (!result.confirm) return;
+      try {
+        await app.request({ method: "POST", url: "/api/community", data: { action: "deletionRequest", reason: result.content || "" } });
+        wx.showToast({ title: "注销申请已提交", icon: "success" });
+      } catch (error) { wx.showToast({ title: error.message, icon: "none" }); }
+    } });
+  },
   async logout() {
     try { await app.request({ method: "POST", url: "/api/auth/logout" }); } catch (_) {}
     app.clearSession();

@@ -14,13 +14,15 @@ type UserRow = {
 export async function GET(request: Request) {
   try {
     await requireAdmin(request);
-    const [stats, users, posts, comments, audits] = await Promise.all([
-      query<{ users: string; active_users: string; posts: string; comments: string; today_users: string }>(`SELECT
+    const [stats, users, posts, comments, reports, deletionRequests, audits] = await Promise.all([
+      query<{ users: string; active_users: string; posts: string; comments: string; today_users: string; pending_reports: string; pending_deletions: string }>(`SELECT
         (SELECT COUNT(*) FROM accounts)::text AS users,
         (SELECT COUNT(*) FROM accounts WHERE status = 'active')::text AS active_users,
         (SELECT COUNT(*) FROM community_posts WHERE status = 'active')::text AS posts,
         (SELECT COUNT(*) FROM community_comments WHERE status = 'active')::text AS comments,
-        (SELECT COUNT(*) FROM accounts WHERE created_at >= CURRENT_DATE)::text AS today_users`),
+        (SELECT COUNT(*) FROM accounts WHERE created_at >= CURRENT_DATE)::text AS today_users,
+        (SELECT COUNT(*) FROM content_reports WHERE status = 'pending')::text AS pending_reports,
+        (SELECT COUNT(*) FROM account_deletion_requests WHERE status = 'pending')::text AS pending_deletions`),
       query<UserRow>(`SELECT a.id, a.phone_cipher, a.student_id_cipher, a.real_name_cipher, a.role, a.status, a.created_at, a.last_login_at,
         p.display_name, p.school, p.grade, p.verification_status FROM accounts a JOIN profiles p ON p.user_id = a.id
         ORDER BY a.created_at DESC LIMIT 200`),
@@ -30,6 +32,10 @@ export async function GET(request: Request) {
         FROM community_posts p JOIN profiles pr ON pr.user_id = p.user_id ORDER BY p.created_at DESC LIMIT 200`),
       query<{ id: string; post_id: string; author: string; body: string; status: string; created_at: Date }>(`SELECT c.id::text, c.post_id::text, p.display_name AS author, c.body, c.status, c.created_at
         FROM community_comments c JOIN profiles p ON p.user_id = c.user_id ORDER BY c.created_at DESC LIMIT 200`),
+      query<{ id: string; reporter: string; entity_type: "post" | "comment"; entity_id: string; reason: string; detail: string; status: string; resolution: string; created_at: Date }>(`SELECT r.id::text, p.display_name AS reporter, r.entity_type, r.entity_id::text, r.reason, r.detail, r.status, r.resolution, r.created_at
+        FROM content_reports r JOIN profiles p ON p.user_id = r.reporter_user_id ORDER BY (r.status = 'pending') DESC, r.created_at DESC LIMIT 200`),
+      query<{ id: string; user_id: string; display_name: string; school: string; reason: string; status: string; created_at: Date }>(`SELECT d.id::text, d.user_id, p.display_name, p.school, d.reason, d.status, d.created_at
+        FROM account_deletion_requests d JOIN profiles p ON p.user_id = d.user_id ORDER BY (d.status = 'pending') DESC, d.created_at DESC LIMIT 100`),
       query<{ id: string; actor: string | null; action: string; entity_type: string; entity_id: string; detail: Record<string, unknown>; created_at: Date }>(`SELECT l.id::text, p.display_name AS actor, l.action, l.entity_type, l.entity_id, l.detail, l.created_at
         FROM audit_logs l LEFT JOIN profiles p ON p.user_id = l.actor_user_id ORDER BY l.created_at DESC LIMIT 200`),
     ]);
@@ -39,6 +45,7 @@ export async function GET(request: Request) {
       stats: {
         users: Number(summary?.users || 0), activeUsers: Number(summary?.active_users || 0), posts: Number(summary?.posts || 0),
         comments: Number(summary?.comments || 0), todayUsers: Number(summary?.today_users || 0),
+        pendingReports: Number(summary?.pending_reports || 0), pendingDeletions: Number(summary?.pending_deletions || 0),
       },
       users: users.rows.map((row) => ({
         id: row.id, phone: decryptPii(row.phone_cipher), studentId: decryptPii(row.student_id_cipher), realName: decryptPii(row.real_name_cipher),
@@ -47,6 +54,8 @@ export async function GET(request: Request) {
       })),
       posts: posts.rows.map((row) => ({ ...row, comments: Number(row.comments), likes: Number(row.likes) })),
       comments: comments.rows,
+      reports: reports.rows,
+      deletionRequests: deletionRequests.rows,
       audits: audits.rows,
     });
   } catch (error) {
@@ -111,6 +120,45 @@ export async function PATCH(request: Request) {
       if (!body) return Response.json({ error: "评论内容不能为空。" }, { status: 400 });
       await query("UPDATE community_comments SET body = $1, status = $2, updated_at = NOW() WHERE id = $3", [body, status, id]);
       await audit(admin.id, "admin.comment.update", "comment", id, { status }, request);
+      return Response.json({ ok: true });
+    }
+
+    if (entity === "report") {
+      const status = payload.status === "dismissed" ? "dismissed" : "resolved";
+      const resolution = cleanText(payload.resolution, 300);
+      const report = await query<{ entity_type: "post" | "comment"; entity_id: string }>("SELECT entity_type, entity_id::text FROM content_reports WHERE id = $1", [id]);
+      if (!report.rowCount) return Response.json({ error: "举报记录不存在。" }, { status: 404 });
+      await transaction(async (client) => {
+        await client.query("UPDATE content_reports SET status = $1, resolution = $2, resolved_by = $3, resolved_at = NOW() WHERE id = $4", [status, resolution, admin.id, id]);
+        if (payload.hideContent === true && status === "resolved") {
+          const target = report.rows[0];
+          const table = target.entity_type === "post" ? "community_posts" : "community_comments";
+          await client.query(`UPDATE ${table} SET status = 'hidden', updated_at = NOW() WHERE id = $1`, [target.entity_id]);
+        }
+        await client.query(`INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, detail, ip_hash)
+          VALUES ($1, 'admin.report.resolve', 'report', $2, $3::jsonb, $4)`, [admin.id, id, JSON.stringify({ status, resolution, hideContent: payload.hideContent === true }), requestIpHash(request)]);
+      });
+      return Response.json({ ok: true });
+    }
+
+    if (entity === "deletion") {
+      const status = payload.status === "cancelled" ? "cancelled" : "completed";
+      const deletion = await query<{ user_id: string }>("SELECT user_id FROM account_deletion_requests WHERE id = $1", [id]);
+      if (!deletion.rowCount) return Response.json({ error: "注销申请不存在。" }, { status: 404 });
+      await transaction(async (client) => {
+        await client.query("UPDATE account_deletion_requests SET status = $1, handled_by = $2, handled_at = NOW() WHERE id = $3", [status, admin.id, id]);
+        if (status === "completed") {
+          const deletedUserId = deletion.rows[0].user_id;
+          await client.query(`UPDATE accounts SET phone_hash = $1, phone_cipher = $2, student_id_hash = $3, student_id_cipher = $4,
+            real_name_cipher = $5, status = 'suspended', updated_at = NOW() WHERE id = $6 AND role <> 'admin'`, [
+            keyedHash(`deleted-phone:${deletedUserId}`), encryptPii("已删除"), keyedHash(`deleted-student:${deletedUserId}`), encryptPii("已删除"), encryptPii("已注销用户"), deletedUserId,
+          ]);
+          await client.query("UPDATE profiles SET display_name = '已注销用户', school = '资料已删除', grade = '', bio = '', avatar = '注', verification_status = 'rejected', updated_at = NOW() WHERE user_id = $1", [deletedUserId]);
+          await client.query("DELETE FROM sessions WHERE user_id = $1", [deletion.rows[0].user_id]);
+        }
+        await client.query(`INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, detail, ip_hash)
+          VALUES ($1, 'admin.deletion.handle', 'account_deletion', $2, $3::jsonb, $4)`, [admin.id, id, JSON.stringify({ status, userId: deletion.rows[0].user_id }), requestIpHash(request)]);
+      });
       return Response.json({ ok: true });
     }
 

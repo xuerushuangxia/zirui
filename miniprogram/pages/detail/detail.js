@@ -24,5 +24,16 @@ Page({
     } catch (error) { wx.showToast({ title: error.message, icon: "none" }); }
     finally { this.setData({ submitting: false }); }
   },
+  report(event) {
+    const entityType = event.currentTarget.dataset.type;
+    const entityId = Number(event.currentTarget.dataset.id);
+    const reasons = ["垃圾广告", "欺诈风险", "人身攻击", "隐私泄露", "不实信息", "其他"];
+    wx.showActionSheet({ itemList: reasons, success: async (choice) => {
+      try {
+        await app.request({ method: "POST", url: "/api/community", data: { action: "report", entityType, entityId, reason: reasons[choice.tapIndex] } });
+        wx.showToast({ title: "举报已提交", icon: "success" });
+      } catch (error) { wx.showToast({ title: error.message, icon: "none" }); }
+    } });
+  },
   onShareAppMessage() { return { title: this.data.post ? this.data.post.title : "黎安校际", path: `/pages/detail/detail?id=${this.data.id}` }; }
 });

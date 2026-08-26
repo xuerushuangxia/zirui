@@ -152,6 +152,42 @@ export async function POST(request: Request) {
       return Response.json({ ok: true, active: Boolean(inserted.rowCount) });
     }
 
+    if (action === "report") {
+      const entityType = payload.entityType === "comment" ? "comment" : "post";
+      const entityId = positiveInteger(payload.entityId);
+      const reason = cleanText(payload.reason, 40);
+      const detail = cleanText(payload.detail, 500);
+      if (!entityId || !["垃圾广告", "欺诈风险", "人身攻击", "隐私泄露", "不实信息", "其他"].includes(reason)) {
+        return Response.json({ error: "请选择有效的举报原因。" }, { status: 400 });
+      }
+      const exists = entityType === "post"
+        ? await query("SELECT 1 FROM community_posts WHERE id = $1 AND status = 'active'", [entityId])
+        : await query("SELECT 1 FROM community_comments WHERE id = $1 AND status = 'active'", [entityId]);
+      if (!exists.rowCount) return Response.json({ error: "内容不存在或已被处理。" }, { status: 404 });
+      try {
+        const result = await query<{ id: string }>(`INSERT INTO content_reports (reporter_user_id, entity_type, entity_id, reason, detail)
+          VALUES ($1, $2, $3, $4, $5) RETURNING id::text`, [user.id, entityType, entityId, reason, detail]);
+        await audit(user.id, "report.create", "report", result.rows[0]?.id || "unknown", { entityType, entityId, reason });
+      } catch (error) {
+        if ((error as { code?: string }).code === "23505") return Response.json({ error: "你已经举报过这条内容。" }, { status: 409 });
+        throw error;
+      }
+      return Response.json({ ok: true }, { status: 201 });
+    }
+
+    if (action === "deletionRequest") {
+      const reason = cleanText(payload.reason, 300);
+      try {
+        const result = await query<{ id: string }>(`INSERT INTO account_deletion_requests (user_id, reason)
+          VALUES ($1, $2) RETURNING id::text`, [user.id, reason]);
+        await audit(user.id, "account.deletion.request", "account", user.id, { requestId: result.rows[0]?.id });
+      } catch (error) {
+        if ((error as { code?: string }).code === "23505") return Response.json({ error: "你的注销申请正在处理中。" }, { status: 409 });
+        throw error;
+      }
+      return Response.json({ ok: true }, { status: 201 });
+    }
+
     return Response.json({ error: "不支持的操作。" }, { status: 400 });
   } catch (error) {
     return errorResponse(error);
