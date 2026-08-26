@@ -1,9 +1,28 @@
 {
-  "pages": ["pages/index/index"],
+  "pages": [
+    "pages/index/index",
+    "pages/auth/auth",
+    "pages/compose/compose",
+    "pages/detail/detail",
+    "pages/profile/profile",
+    "pages/legal/legal"
+  ],
   "window": {
     "navigationStyle": "custom",
     "backgroundColor": "#f4f7f6",
-    "backgroundTextStyle": "light"
+    "backgroundTextStyle": "dark"
   },
-  "sitemapLocation": "sitemap.json"
+  "tabBar": {
+    "color": "#829397",
+    "selectedColor": "#087b72",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "首页" },
+      { "pagePath": "pages/compose/compose", "text": "发布" },
+      { "pagePath": "pages/profile/profile", "text": "我的" }
+    ]
+  },
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
 }

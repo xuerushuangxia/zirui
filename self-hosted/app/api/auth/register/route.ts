@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { assertSameOrigin, createSession, enforceRateLimit, errorResponse, requestIpHash, sessionCookie } from "@/lib/auth";
+import { assertSameOrigin, createSession, enforceRateLimit, errorResponse, isMiniProgramRequest, sessionCookie } from "@/lib/auth";
 import { query, transaction } from "@/lib/db";
 import { encryptPii, hashPassword, keyedHash } from "@/lib/security";
 import { normalizePhone, validateRegistration } from "@/lib/validation";
@@ -54,7 +54,8 @@ export async function POST(request: Request) {
 
     await query("INSERT INTO auth_attempts (identity_hash, ip_hash, action, succeeded) VALUES ($1, $2, 'register', TRUE)", [phoneHash, ipHash]);
     const session = await createSession(userId, request);
-    const response = Response.json({ ok: true, role }, { status: 201 });
+    const miniProgram = isMiniProgramRequest(request);
+    const response = Response.json({ ok: true, role, ...(miniProgram ? { token: session.token, expiresAt: session.expiresAt.toISOString() } : {}) }, { status: 201 });
     response.headers.append("Set-Cookie", sessionCookie(session.token, session.expiresAt));
     return response;
   } catch (error) {

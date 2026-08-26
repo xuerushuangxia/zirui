@@ -1,0 +1,9 @@
+<view class="safe-top"></view><view class="nav"><text class="nav-title">发布新动态</text><text class="muted">真实 · 友善 · 有用</text></view>
+<view class="compose-card">
+  <label><text>发布到</text><picker mode="selector" range="{{categories}}" value="{{categoryIndex}}" bindchange="chooseCategory"><view class="picker">{{categories[categoryIndex]}} <text>⌄</text></view></picker></label>
+  <label wx:if="{{categories[categoryIndex] === '园区互助'}}"><text>互助类型</text><picker mode="selector" range="{{helpTypes}}" value="{{helpTypeIndex}}" bindchange="chooseHelpType"><view class="picker">{{helpTypes[helpTypeIndex]}} <text>⌄</text></view></picker></label>
+  <label><text>标题</text><input value="{{title}}" data-field="title" bindinput="update" placeholder="一句话说清楚你想分享的事" maxlength="80" /><text class="counter">{{title.length}}/80</text></label>
+  <label><text>正文</text><textarea value="{{body}}" data-field="body" bindinput="update" placeholder="补充时间、地点和更多细节，让同学更容易回应…" maxlength="2000" auto-height /><text class="counter">{{body.length}}/2000</text></label>
+  <view class="notice"><text>发布前请确认</text><text>不泄露他人隐私，不发布广告、诈骗或违法内容。帖子发布后管理员可按社区公约处理。</text></view>
+  <button class="submit" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">发布动态</button>
+</view>

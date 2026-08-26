@@ -1,0 +1,1 @@
+.article{margin:24rpx;padding:34rpx;border-radius:26rpx;background:#fff;display:flex;flex-direction:column;color:#50686d;font-size:24rpx;line-height:1.85}.lead{color:#18353f;font-size:28rpx;font-weight:800}.h{margin:32rpx 0 8rpx;color:#18353f;font-size:25rpx;font-weight:900}.note{margin-top:34rpx;padding:22rpx;border-radius:14rpx;background:#edf5f3;color:#52726f;font-size:21rpx}

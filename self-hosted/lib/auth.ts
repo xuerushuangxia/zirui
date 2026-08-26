@@ -31,7 +31,7 @@ type SessionRow = {
 };
 
 export async function getSessionUser(request: Request): Promise<SessionUser | null> {
-  const token = parseCookies(request.headers.get("cookie") || "").get(SESSION_COOKIE);
+  const token = requestToken(request);
   if (!token) return null;
   const result = await query<SessionRow>(`
     SELECT a.id, a.role, a.status, p.display_name, p.school, p.grade, p.bio, p.avatar, p.avatar_tone, p.verification_status
@@ -83,8 +83,18 @@ export async function createSession(userId: string, request: Request) {
 }
 
 export async function destroySession(request: Request) {
-  const token = parseCookies(request.headers.get("cookie") || "").get(SESSION_COOKIE);
+  const token = requestToken(request);
   if (token) await query("DELETE FROM sessions WHERE token_hash = $1", [sessionTokenHash(token)]);
+}
+
+export function isMiniProgramRequest(request: Request) {
+  return request.headers.get("x-client-type") === "miniprogram";
+}
+
+function requestToken(request: Request) {
+  const authorization = request.headers.get("authorization") || "";
+  const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+  return bearer || parseCookies(request.headers.get("cookie") || "").get(SESSION_COOKIE);
 }
 
 export function sessionCookie(token: string, expiresAt: Date) {

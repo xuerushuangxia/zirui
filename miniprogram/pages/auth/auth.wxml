@@ -1,0 +1,20 @@
+<view class="auth-page">
+  <view class="safe-top"></view>
+  <view class="brand-lockup"><view class="logo"><view class="sun"></view><view class="bridge"></view><view class="wave"></view></view><view><text class="brand-name">黎安校际</text><text class="brand-en">LI'AN CAMPUS COMMUNITY</text></view></view>
+  <view class="welcome"><text>{{mode === 'register' ? '加入园区学生社区' : '欢迎回到黎安'}}</text><text>{{mode === 'register' ? '真实校园身份，是彼此信任的开始。' : '登录后查看动态、发帖与评论。'}}</text></view>
+  <view class="card">
+    <view class="tabs"><button data-mode="login" bindtap="setMode" class="{{mode === 'login' ? 'active' : ''}}">登录</button><button data-mode="register" bindtap="setMode" class="{{mode === 'register' ? 'active' : ''}}">新同学注册</button></view>
+    <view wx:if="{{mode === 'register'}}" class="fields">
+      <label><text>姓名</text><input value="{{realName}}" data-field="realName" bindinput="update" placeholder="请填写真实姓名" maxlength="20" /></label>
+      <label><text>学号</text><input value="{{studentId}}" data-field="studentId" bindinput="update" placeholder="园区院校学号" maxlength="32" /></label>
+      <label><text>所在院校</text><picker mode="selector" range="{{schools}}" value="{{schoolIndex}}" bindchange="chooseSchool"><view class="picker">{{schools[schoolIndex]}} <text>⌄</text></view></picker></label>
+    </view>
+    <view class="fields">
+      <label><text>手机号</text><input value="{{phone}}" data-field="phone" bindinput="update" type="number" placeholder="中国大陆手机号" maxlength="11" /></label>
+      <label><text>密码</text><input value="{{password}}" data-field="password" bindinput="update" password placeholder="至少 8 位，包含字母和数字" maxlength="72" /></label>
+    </view>
+    <checkbox-group wx:if="{{mode === 'register'}}" bindchange="toggleConsent" class="consent"><label><checkbox value="agree" color="#087b72" /><text>我已阅读并同意</text><text class="link" data-type="terms" catchtap="openLegal">《社区公约》</text><text>与</text><text class="link" data-type="privacy" catchtap="openLegal">《隐私说明》</text></label></checkbox-group>
+    <button class="submit" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">{{mode === 'register' ? '完成注册' : '登录'}}</button>
+  </view>
+  <text class="footnote">仅面向海南陵水黎安国际教育创新试验区学生</text>
+</view>

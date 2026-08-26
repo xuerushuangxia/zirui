@@ -1,4 +1,4 @@
-import { assertSameOrigin, createSession, enforceRateLimit, errorResponse, HttpError, sessionCookie } from "@/lib/auth";
+import { assertSameOrigin, createSession, enforceRateLimit, errorResponse, HttpError, isMiniProgramRequest, sessionCookie } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { keyedHash, verifyPassword } from "@/lib/security";
 import { normalizePhone } from "@/lib/validation";
@@ -26,7 +26,8 @@ export async function POST(request: Request) {
 
     await query("UPDATE accounts SET last_login_at = NOW() WHERE id = $1", [account.id]);
     const session = await createSession(account.id, request);
-    const response = Response.json({ ok: true, role: account.role });
+    const miniProgram = isMiniProgramRequest(request);
+    const response = Response.json({ ok: true, role: account.role, ...(miniProgram ? { token: session.token, expiresAt: session.expiresAt.toISOString() } : {}) });
     response.headers.append("Set-Cookie", sessionCookie(session.token, session.expiresAt));
     return response;
   } catch (error) {
