@@ -1,0 +1,127 @@
+name: 发布生产环境
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_ref:
+        description: "要发布的 main 提交 SHA 或 v* 版本标签"
+        required: true
+        type: string
+      confirmation:
+        description: "输入 DEPLOY 确认发布到 lianxiaoji.cn"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lianxiaoji-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: 发布前复检
+    if: ${{ inputs.confirmation == 'DEPLOY' }}
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    defaults:
+      run:
+        working-directory: self-hosted
+    steps:
+      - name: 拉取指定版本
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_ref }}
+
+      - name: 确认版本来自 main
+        working-directory: .
+        run: |
+          git fetch origin main --depth=200
+          git merge-base --is-ancestor HEAD origin/main
+
+      - name: 记录提交版本
+        id: commit
+        working-directory: .
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: self-hosted/pnpm-lock.yaml
+
+      - name: 启用 pnpm
+        run: corepack enable
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查与生产构建
+        run: pnpm typecheck && pnpm build
+
+      - name: 打包服务器版本
+        working-directory: .
+        run: tar -czf lianxiaoji-release.tar.gz --exclude=node_modules --exclude=.next --exclude=.env -C self-hosted .
+
+      - name: 保存发布包
+        uses: actions/upload-artifact@v4
+        with:
+          name: lianxiaoji-${{ steps.commit.outputs.sha }}
+          path: lianxiaoji-release.tar.gz
+          retention-days: 14
+
+  deploy:
+    name: 部署并检查线上健康状态
+    needs: verify
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://lianxiaoji.cn
+    steps:
+      - name: 读取发布包
+        uses: actions/download-artifact@v4
+        with:
+          name: lianxiaoji-${{ needs.verify.outputs.sha }}
+
+      - name: 配置服务器身份
+        env:
+          DEPLOY_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PRODUCTION_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/lianxiaoji_deploy
+          chmod 600 ~/.ssh/lianxiaoji_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: 上传发布包
+        env:
+          HOST: ${{ secrets.PRODUCTION_HOST }}
+          USER: ${{ secrets.PRODUCTION_USER }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: scp -i ~/.ssh/lianxiaoji_deploy lianxiaoji-release.tar.gz "$USER@$HOST:/tmp/lianxiaoji-$SHA.tar.gz"
+
+      - name: 更新服务
+        env:
+          HOST: ${{ secrets.PRODUCTION_HOST }}
+          USER: ${{ secrets.PRODUCTION_USER }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          ssh -i ~/.ssh/lianxiaoji_deploy "$USER@$HOST" \
+            "test -d /opt/lian-xiaoji && test -f /opt/lian-xiaoji/.env && \
+             tar -xzf /tmp/lianxiaoji-$SHA.tar.gz -C /opt/lian-xiaoji && \
+             cd /opt/lian-xiaoji && docker compose up -d --build && \
+             rm -f /tmp/lianxiaoji-$SHA.tar.gz"
+
+      - name: 验证网站和数据库
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if curl --fail --silent --show-error https://lianxiaoji.cn/api/health; then
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
