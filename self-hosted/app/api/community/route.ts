@@ -22,6 +22,7 @@ type PostRow = {
   created_at: Date;
   likes: string;
   comments: string;
+  views: string;
 };
 
 type CommentRow = {
@@ -41,11 +42,12 @@ type CommentRow = {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    const [posts, comments, likeCounts, commentCounts, liked, saved, events] = await Promise.all([
+    const [posts, comments, likeCounts, commentCounts, liked, saved, events, channelCounts, hotPosts] = await Promise.all([
       query<PostRow>(`SELECT p.id::text, p.user_id, pr.display_name, pr.school, pr.avatar, pr.avatar_tone, pr.verification_status,
         p.category, p.help_type, p.title, p.body, p.created_at,
         (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id)::text AS likes,
-        (SELECT COUNT(*) FROM community_comments c WHERE c.post_id = p.id AND c.status = 'active')::text AS comments
+        (SELECT COUNT(*) FROM community_comments c WHERE c.post_id = p.id AND c.status = 'active')::text AS comments,
+        (SELECT COUNT(*) FROM post_views v WHERE v.post_id = p.id)::text AS views
         FROM community_posts p JOIN profiles pr ON pr.user_id = p.user_id
         WHERE p.status = 'active' ORDER BY p.created_at DESC LIMIT 200`),
       query<CommentRow>(`SELECT c.id::text, c.post_id::text, c.user_id, pr.display_name, pr.school, pr.avatar, pr.avatar_tone,
@@ -60,7 +62,23 @@ export async function GET(request: Request) {
       query<{ post_id: string }>("SELECT post_id::text FROM post_likes WHERE user_id = $1", [user.id]),
       query<{ post_id: string }>("SELECT post_id::text FROM post_saves WHERE user_id = $1", [user.id]),
       query<{ event_id: number }>("SELECT event_id FROM event_registrations WHERE user_id = $1", [user.id]),
+      query<{ category: string; count: string }>("SELECT category, COUNT(*)::text AS count FROM community_posts WHERE status = 'active' GROUP BY category"),
+      query<{ id: string; title: string; category: string; views: string; likes: string; comments: string; heat: string }>(`
+        SELECT p.id::text, p.title, p.category,
+          COALESCE(v.count, 0)::text AS views,
+          COALESCE(l.count, 0)::text AS likes,
+          COALESCE(c.count, 0)::text AS comments,
+          (COALESCE(v.count, 0) + COALESCE(l.count, 0) * 5 + COALESCE(c.count, 0) * 8)::text AS heat
+        FROM community_posts p
+        LEFT JOIN LATERAL (SELECT COUNT(*) AS count FROM post_views WHERE post_id = p.id AND last_viewed_at >= NOW() - INTERVAL '7 days') v ON TRUE
+        LEFT JOIN LATERAL (SELECT COUNT(*) AS count FROM post_likes WHERE post_id = p.id AND created_at >= NOW() - INTERVAL '7 days') l ON TRUE
+        LEFT JOIN LATERAL (SELECT COUNT(*) AS count FROM community_comments WHERE post_id = p.id AND status = 'active' AND created_at >= NOW() - INTERVAL '7 days') c ON TRUE
+        WHERE p.status = 'active'
+        ORDER BY (COALESCE(v.count, 0) + COALESCE(l.count, 0) * 5 + COALESCE(c.count, 0) * 8) DESC, p.created_at DESC
+        LIMIT 5`),
     ]);
+
+    const counts = Object.fromEntries(channelCounts.rows.map((row) => [row.category, Number(row.count)]));
 
     return Response.json({
       authenticated: true,
@@ -78,7 +96,7 @@ export async function GET(request: Request) {
       posts: posts.rows.map((row) => ({
         id: Number(row.id), author: row.display_name, school: row.school, time: relativeTime(row.created_at), avatar: row.avatar,
         avatarTone: row.avatar_tone, category: row.category, helpType: row.help_type || undefined, title: row.title, body: row.body,
-        likes: Number(row.likes), comments: Number(row.comments), ownedByCurrentUser: row.user_id === user.id,
+        likes: Number(row.likes), comments: Number(row.comments), views: Number(row.views), ownedByCurrentUser: row.user_id === user.id,
         official: row.verification_status === "verified" && row.category === "园区新闻",
       })),
       comments: comments.rows.map((row) => ({
@@ -92,6 +110,11 @@ export async function GET(request: Request) {
       likedPostIds: liked.rows.map((row) => Number(row.post_id)),
       savedPostIds: saved.rows.map((row) => Number(row.post_id)),
       joinedEventIds: events.rows.map((row) => row.event_id),
+      channelCounts: { all: Object.values(counts).reduce((sum, count) => sum + count, 0), ...counts },
+      hotPosts: hotPosts.rows.map((row) => ({
+        id: Number(row.id), title: row.title, category: row.category,
+        views: Number(row.views), likes: Number(row.likes), comments: Number(row.comments), heat: Number(row.heat),
+      })),
     });
   } catch (error) {
     return errorResponse(error);
@@ -141,6 +164,18 @@ export async function POST(request: Request) {
       if (!result.rowCount) return Response.json({ error: "帖子不存在或已被处理。" }, { status: 404 });
       await audit(user.id, "comment.create", "comment", result.rows[0]?.id || "unknown", { postId });
       return Response.json({ ok: true }, { status: 201 });
+    }
+
+    if (action === "view") {
+      const postId = positiveInteger(payload.postId);
+      if (!postId) return Response.json({ error: "帖子不存在。" }, { status: 400 });
+      const recorded = await query<{ counted: boolean }>(`INSERT INTO post_views (user_id, post_id)
+        SELECT $1, id FROM community_posts WHERE id = $2 AND status = 'active'
+        ON CONFLICT (user_id, post_id) DO UPDATE SET last_viewed_at = NOW()
+        RETURNING (xmax = 0) AS counted`, [user.id, postId]);
+      if (!recorded.rowCount) return Response.json({ error: "帖子不存在或已被处理。" }, { status: 404 });
+      const count = await query<{ views: string }>("SELECT COUNT(*)::text AS views FROM post_views WHERE post_id = $1", [postId]);
+      return Response.json({ ok: true, counted: recorded.rows[0]?.counted === true, views: Number(count.rows[0]?.views || 0) });
     }
 
     if (action === "like" || action === "save") {

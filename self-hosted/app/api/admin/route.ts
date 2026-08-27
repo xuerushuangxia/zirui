@@ -15,20 +15,22 @@ export async function GET(request: Request) {
   try {
     await requireAdmin(request);
     const [stats, users, posts, comments, reports, deletionRequests, audits] = await Promise.all([
-      query<{ users: string; active_users: string; posts: string; comments: string; today_users: string; pending_reports: string; pending_deletions: string }>(`SELECT
+      query<{ users: string; active_users: string; posts: string; comments: string; views: string; today_users: string; pending_reports: string; pending_deletions: string }>(`SELECT
         (SELECT COUNT(*) FROM accounts)::text AS users,
         (SELECT COUNT(*) FROM accounts WHERE status = 'active')::text AS active_users,
         (SELECT COUNT(*) FROM community_posts WHERE status = 'active')::text AS posts,
         (SELECT COUNT(*) FROM community_comments WHERE status = 'active')::text AS comments,
+        (SELECT COUNT(*) FROM post_views)::text AS views,
         (SELECT COUNT(*) FROM accounts WHERE created_at >= CURRENT_DATE)::text AS today_users,
         (SELECT COUNT(*) FROM content_reports WHERE status = 'pending')::text AS pending_reports,
         (SELECT COUNT(*) FROM account_deletion_requests WHERE status = 'pending')::text AS pending_deletions`),
       query<UserRow>(`SELECT a.id, a.phone_cipher, a.student_id_cipher, a.real_name_cipher, a.role, a.status, a.created_at, a.last_login_at,
         p.display_name, p.school, p.grade, p.verification_status FROM accounts a JOIN profiles p ON p.user_id = a.id
         ORDER BY a.created_at DESC LIMIT 200`),
-      query<{ id: string; author: string; category: string; title: string; body: string; status: string; created_at: Date; comments: string; likes: string }>(`SELECT p.id::text, pr.display_name AS author, p.category, p.title, p.body, p.status, p.created_at,
+      query<{ id: string; author: string; category: string; title: string; body: string; status: string; created_at: Date; comments: string; likes: string; views: string }>(`SELECT p.id::text, pr.display_name AS author, p.category, p.title, p.body, p.status, p.created_at,
         (SELECT COUNT(*) FROM community_comments c WHERE c.post_id = p.id AND c.status = 'active')::text AS comments,
-        (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id)::text AS likes
+        (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id)::text AS likes,
+        (SELECT COUNT(*) FROM post_views v WHERE v.post_id = p.id)::text AS views
         FROM community_posts p JOIN profiles pr ON pr.user_id = p.user_id ORDER BY p.created_at DESC LIMIT 200`),
       query<{ id: string; post_id: string; author: string; body: string; status: string; created_at: Date }>(`SELECT c.id::text, c.post_id::text, p.display_name AS author, c.body, c.status, c.created_at
         FROM community_comments c JOIN profiles p ON p.user_id = c.user_id ORDER BY c.created_at DESC LIMIT 200`),
@@ -44,7 +46,7 @@ export async function GET(request: Request) {
     return Response.json({
       stats: {
         users: Number(summary?.users || 0), activeUsers: Number(summary?.active_users || 0), posts: Number(summary?.posts || 0),
-        comments: Number(summary?.comments || 0), todayUsers: Number(summary?.today_users || 0),
+        comments: Number(summary?.comments || 0), views: Number(summary?.views || 0), todayUsers: Number(summary?.today_users || 0),
         pendingReports: Number(summary?.pending_reports || 0), pendingDeletions: Number(summary?.pending_deletions || 0),
       },
       users: users.rows.map((row) => ({
@@ -53,7 +55,7 @@ export async function GET(request: Request) {
         role: row.role, status: row.status, createdAt: row.created_at, lastLoginAt: row.last_login_at, displayName: row.display_name,
         school: row.school, grade: row.grade, verificationStatus: row.verification_status,
       })),
-      posts: posts.rows.map((row) => ({ ...row, comments: Number(row.comments), likes: Number(row.likes) })),
+      posts: posts.rows.map((row) => ({ ...row, comments: Number(row.comments), likes: Number(row.likes), views: Number(row.views) })),
       comments: comments.rows,
       reports: reports.rows,
       deletionRequests: deletionRequests.rows,

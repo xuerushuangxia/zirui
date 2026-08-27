@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState, type ComponentType, type CSSProperties } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
@@ -22,7 +22,7 @@ function NotificationIcon({ size = 18, className = "", style }: IconProps) {
 const Bell = symbolIcon("♢"), Bookmark = symbolIcon("◇"), Bus = symbolIcon("▰"), Check = symbolIcon("✓"), ChevronRight = symbolIcon("›"),
   CircleHelp = symbolIcon("?"), Club = symbolIcon("◎"), Coffee = symbolIcon("☕"), Compass = symbolIcon("✦"), Crown = symbolIcon("♕"),
   FileCheck2 = symbolIcon("▣"), Heart = symbolIcon("♡"), HomeIcon = symbolIcon("⌂"), ImagePlus = symbolIcon("▧"), LocateFixed = symbolIcon("⌖"),
-  LockKeyhole = symbolIcon("◆"), Map = symbolIcon("⌘"), MapPin = symbolIcon("●"), Megaphone = symbolIcon("◁"), Menu = symbolIcon("≡"),
+  LockKeyhole = symbolIcon("◆"), MapIcon = symbolIcon("⌘"), MapPin = symbolIcon("●"), Megaphone = symbolIcon("◁"), Menu = symbolIcon("≡"),
   MessageCircle = symbolIcon("○"), MoreHorizontal = symbolIcon("···"), Newspaper = symbolIcon("▤"), Plus = symbolIcon("＋"), RefreshCw = symbolIcon("↻"),
   Search = symbolIcon("⌕"), Send = symbolIcon("↗"), ShieldCheck = symbolIcon("✓"), Sparkles = symbolIcon("✦"), TentTree = symbolIcon("△"),
   TicketCheck = symbolIcon("◉"), UserRound = symbolIcon("○"), Users = symbolIcon("◎"), UtensilsCrossed = symbolIcon("⊹"), X = symbolIcon("×");
@@ -42,6 +42,7 @@ type Post = {
   body: string;
   likes: number;
   comments: number;
+  views?: number;
   visual?: "travel" | "food" | "news" | "club";
   visualEyebrow?: string;
   visualTitle?: string;
@@ -89,23 +90,27 @@ type CommunitySnapshot = {
   likedPostIds: number[];
   savedPostIds: number[];
   joinedEventIds: number[];
+  channelCounts: Record<string, number> & { all: number };
+  hotPosts: HotPost[];
 };
+
+type HotPost = { id: number; title: string; category: Channel; views: number; likes: number; comments: number; heat: number };
 
 type ChatMessage = { id: number; fromMe?: boolean; body: string; time: string };
 type ChatContact = { id: number; name: string; school: string; avatar: string; avatarTone: string; last: string; time: string; unread: number; online?: boolean; messages: ChatMessage[] };
 type CampusNotification = { id: number; title: string; body: string; time: string; kind: "互动" | "园区" | "系统" };
 type CampusEvent = { id: number; day: string; weekday: string; month: string; category: "市集" | "运动" | "分享" | "公益"; title: string; organizer: string; venue: string; time: string; joined: number; capacity: number; description: string };
 
-const channels: { name: Channel; count: string; icon: ComponentType<IconProps> }[] = [
-  { name: "全部", count: "3.8k", icon: HomeIcon },
-  { name: "园区日常", count: "1.2k", icon: Coffee },
-  { name: "园区新闻", count: "326", icon: Newspaper },
-  { name: "园区地图", count: "18", icon: Map },
-  { name: "美食推荐", count: "892", icon: UtensilsCrossed },
-  { name: "恋爱交友", count: "668", icon: Heart },
-  { name: "社团组织", count: "245", icon: Users },
-  { name: "周边旅行", count: "501", icon: TentTree },
-  { name: "园区互助", count: "164", icon: CircleHelp },
+const channels: { name: Channel; icon: ComponentType<IconProps> }[] = [
+  { name: "全部", icon: HomeIcon },
+  { name: "园区日常", icon: Coffee },
+  { name: "园区新闻", icon: Newspaper },
+  { name: "园区地图", icon: MapIcon },
+  { name: "美食推荐", icon: UtensilsCrossed },
+  { name: "恋爱交友", icon: Heart },
+  { name: "社团组织", icon: Users },
+  { name: "周边旅行", icon: TentTree },
+  { name: "园区互助", icon: CircleHelp },
 ];
 
 const helpTypes: HelpType[] = ["全部互助", "失物招领", "二手闲置", "拼车搭子", "临时求助"];
@@ -230,6 +235,8 @@ export default function Home() {
   const [profileTab, setProfileTab] = useState<"动态" | "收藏">("动态");
   const [eventFilter, setEventFilter] = useState<"全部" | CampusEvent["category"]>("全部");
   const [joinedEvents, setJoinedEvents] = useState<number[]>([]);
+  const [channelCounts, setChannelCounts] = useState<Record<string, number> & { all: number }>({ all: 0 });
+  const [hotPosts, setHotPosts] = useState<HotPost[]>([]);
   const [profile, setProfile] = useState<CommunityProfile | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
   const [syncState, setSyncState] = useState<"loading" | "ready" | "error">("loading");
@@ -240,6 +247,7 @@ export default function Home() {
   const [reportTarget, setReportTarget] = useState<{ entityType: "post" | "comment"; entityId: number } | null>(null);
   const [mapPoint, setMapPoint] = useState(0);
   const [toast, setToast] = useState("");
+  const viewedPostIds = useRef(new Set<number>());
 
   const visiblePosts = useMemo(() => {
     let result = activeChannel === "全部" ? posts : posts.filter((post) => post.category === activeChannel);
@@ -267,6 +275,46 @@ export default function Home() {
     return () => window.removeEventListener("beforeinstallprompt", captureInstall);
   }, []);
 
+  useEffect(() => {
+    if (syncState !== "ready" || posts.length === 0) return;
+    const timers = new Map<Element, number>();
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = Number((entry.target as HTMLElement).dataset.postId);
+        if (!id || viewedPostIds.current.has(id)) continue;
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+          const timer = window.setTimeout(async () => {
+            viewedPostIds.current.add(id);
+            try {
+              const response = await fetch("/api/community", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ action: "view", postId: id }),
+              });
+              const result = await response.json() as { views?: number };
+              if (response.ok && typeof result.views === "number") {
+                setPosts((current) => current.map((post) => post.id === id ? { ...post, views: result.views } : post));
+              }
+            } catch {
+              viewedPostIds.current.delete(id);
+            }
+          }, 1200);
+          timers.set(entry.target, timer);
+        } else {
+          const timer = timers.get(entry.target);
+          if (timer) window.clearTimeout(timer);
+          timers.delete(entry.target);
+        }
+      }
+    }, { threshold: [0.6] });
+    const cards = document.querySelectorAll<HTMLElement>("[data-post-id]");
+    cards.forEach((card) => observer.observe(card));
+    return () => {
+      observer.disconnect();
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [activeChannel, posts, query, syncState]);
+
   function notify(message: string) {
     setToast(message);
     window.setTimeout(() => setToast(""), 2200);
@@ -286,6 +334,8 @@ export default function Home() {
       setLiked(data.likedPostIds);
       setSaved(data.savedPostIds);
       setJoinedEvents(data.joinedEventIds);
+      setChannelCounts(data.channelCounts);
+      setHotPosts(data.hotPosts);
       setProfile(data.profile);
       setAuthenticated(data.authenticated);
       setSyncState("ready");
@@ -552,9 +602,9 @@ export default function Home() {
         <aside className="sidebar">
           <p className="eyebrow">探索园区</p>
           <nav className="channel-list" aria-label="社区板块">
-            {channels.map(({ name, count, icon: Icon }) => (
+            {channels.map(({ name, icon: Icon }) => (
               <button className={activeChannel === name ? "channel active" : "channel"} onClick={() => chooseChannel(name)} key={name} aria-current={activeChannel === name ? "page" : undefined}>
-                <Icon className="channel-icon" size={17} strokeWidth={2} /><span>{name === "全部" ? "全部动态" : name}</span><small>{count}</small>
+                <Icon className="channel-icon" size={17} strokeWidth={2} /><span>{name === "全部" ? "全部动态" : name}</span><small>{formatMetric(name === "全部" ? channelCounts.all : channelCounts[name] || 0)}</small>
               </button>
             ))}
           </nav>
@@ -601,7 +651,7 @@ export default function Home() {
 
           <div className="post-list">
             {visiblePosts.map((post) => (
-              <article className="post-card" key={post.id}>
+              <article className="post-card" key={post.id} data-post-id={post.id}>
                 <div className="post-header">
                   <span className={`post-avatar ${post.avatarTone}`}>{post.avatar}</span>
                   <div className="post-author"><strong>{post.author} {post.official && <span className="official-check"><Check size={9} /></span>}</strong><small>{post.school} · {post.time}</small></div>
@@ -622,6 +672,7 @@ export default function Home() {
                 )}
                 <footer>
                   <div>
+                    <span className="view-count" title="按登录账号去重的真实浏览人数">◉ {formatMetric(post.views || 0)} 浏览</span>
                     <button className={liked.includes(post.id) ? "liked" : ""} onClick={() => toggleLike(post.id)} aria-label={liked.includes(post.id) ? "取消点赞" : "点赞"}><Heart size={17} fill={liked.includes(post.id) ? "currentColor" : "none"} /> {post.likes + (liked.includes(post.id) ? 1 : 0)}</button>
                     <button onClick={() => openComments(post.id)} aria-label={`查看${post.comments}条评论`}><CommentThreadIcon size={17} /> {post.comments}</button>
                     <button onClick={() => void sharePost(post)} aria-label="分享帖子"><Send size={16} /> 分享</button>
@@ -648,13 +699,12 @@ export default function Home() {
             </div>
           </section>
           <section className="rail-card">
-            <div className="section-heading"><h2><Sparkles size={15} /> 园区热榜</h2><button onClick={() => notify("热榜已更新")}><RefreshCw size={12} /> 换一换</button></div>
+            <div className="section-heading"><h2><Sparkles size={15} /> 园区热榜</h2><button onClick={() => { void loadCommunity(); notify("已读取最新真实数据"); }}><RefreshCw size={12} /> 刷新</button></div>
             <ol className="hot-list">
-              <li onClick={() => { setQuery("海南粉"); window.scrollTo({ top: 0, behavior: "smooth" }); }}><b>1</b><span>哪家食堂的海南粉最正宗？<small>2.8k 热度</small></span></li>
-              <li onClick={() => { setQuery("羽毛球"); window.scrollTo({ top: 0, behavior: "smooth" }); }}><b>2</b><span>求组队：园区羽毛球新手局<small>1.9k 热度</small></span></li>
-              <li onClick={() => { setQuery("校车"); window.scrollTo({ top: 0, behavior: "smooth" }); }}><b>3</b><span>最新校车时刻表更新啦<small>1.2k 热度</small></span></li>
-              <li onClick={() => chooseChannel("恋爱交友")}><b>4</b><span>在黎安认识新朋友是什么体验？<small>986 热度</small></span></li>
+              {hotPosts.map((post, index) => <li key={post.id} onClick={() => openComments(post.id)}><b>{index + 1}</b><span>{post.title}<small>{formatMetric(post.heat)} 热度 · {formatMetric(post.views)} 浏览 · {post.likes} 赞 · {post.comments} 评</small></span></li>)}
+              {hotPosts.length === 0 && <li className="hot-empty"><span>暂时还没有公开帖子<small>发布和真实互动后会自动生成热榜</small></span></li>}
             </ol>
+            <p className="hot-method">近 7 天按真实浏览、点赞和评论计算；同一账号浏览仅计 1 次。</p>
           </section>
           <section className="rail-card map-card">
             <div className="section-heading"><h2><MapPin size={15} /> 园区地图</h2><button onClick={() => setModal("map")}>展开 <ChevronRight size={12} /></button></div>
@@ -673,7 +723,7 @@ export default function Home() {
 
       <nav className="mobile-bottom-nav" aria-label="移动端主导航">
         <button className="active" onClick={() => chooseChannel("全部")}><HomeIcon size={19} /><span>首页</span></button>
-        <button onClick={() => setModal("map")}><Map size={19} /><span>地图</span></button>
+        <button onClick={() => setModal("map")}><MapIcon size={19} /><span>地图</span></button>
         <button className="mobile-create" onClick={() => setModal("composer")} aria-label="发布帖子"><Plus size={23} /></button>
         <button onClick={() => setModal("events")}><Compass size={19} /><span>活动</span></button>
         <button onClick={() => setModal("profile")}><UserRound size={19} /><span>我的</span></button>
@@ -898,4 +948,9 @@ export default function Home() {
       {toast && <div className="toast" role="status"><Check size={15} /> {toast}</div>}
     </main>
   );
+}
+
+function formatMetric(value: number) {
+  if (value < 1000) return String(value);
+  return `${(value / 1000).toFixed(value < 10_000 ? 1 : 0).replace(/\.0$/, "")}k`;
 }

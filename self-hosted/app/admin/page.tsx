@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import styles from "./admin.module.css";
 
 type AdminData = {
-  stats: { users: number; activeUsers: number; posts: number; comments: number; todayUsers: number; pendingReports: number; pendingDeletions: number };
+  stats: { users: number; activeUsers: number; posts: number; comments: number; views: number; todayUsers: number; pendingReports: number; pendingDeletions: number };
   users: AdminUser[];
   posts: AdminPost[];
   comments: AdminComment[];
@@ -13,7 +13,7 @@ type AdminData = {
   audits: AuditLog[];
 };
 type AdminUser = { id: string; phone: string; studentId: string | null; realName: string | null; role: "user" | "admin"; status: "active" | "suspended"; createdAt: string; lastLoginAt: string | null; displayName: string; school: string; grade: string; verificationStatus: "pending" | "verified" | "rejected" };
-type AdminPost = { id: string; author: string; category: string; title: string; body: string; status: "active" | "hidden" | "deleted"; created_at: string; comments: number; likes: number };
+type AdminPost = { id: string; author: string; category: string; title: string; body: string; status: "active" | "hidden" | "deleted"; created_at: string; comments: number; likes: number; views: number };
 type AdminComment = { id: string; post_id: string; author: string; body: string; status: "active" | "hidden" | "deleted"; created_at: string };
 type ContentReport = { id: string; reporter: string; entity_type: "post" | "comment"; entity_id: string; reason: string; detail: string; status: "pending" | "resolved" | "dismissed"; resolution: string; created_at: string };
 type DeletionRequest = { id: string; user_id: string; display_name: string; school: string; reason: string; status: "pending" | "completed" | "cancelled"; created_at: string };
@@ -82,6 +82,7 @@ export default function AdminPage() {
             <article><span>正常账号</span><strong>{data.stats.activeUsers}</strong><small>{data.stats.users - data.stats.activeUsers} 个已暂停</small></article>
             <article><span>公开帖子</span><strong>{data.stats.posts}</strong><small>社区有效内容</small></article>
             <article><span>公开评论</span><strong>{data.stats.comments}</strong><small>讨论互动总量</small></article>
+            <article><span>真实浏览</span><strong>{data.stats.views}</strong><small>按登录账号去重</small></article>
             <article><span>待处理举报</span><strong>{data.stats.pendingReports}</strong><small>需要管理员复核</small></article>
             <article><span>注销申请</span><strong>{data.stats.pendingDeletions}</strong><small>待确认账号请求</small></article>
           </div>
@@ -90,7 +91,7 @@ export default function AdminPage() {
 
         {tab === "users" && <div className={styles.tableCard}><table><thead><tr><th>用户</th><th>账号信息</th><th>院校</th><th>认证</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>{filteredUsers.map((user) => <tr key={user.id}><td><strong>{user.realName || "未填写姓名"}</strong><small>{user.displayName}</small></td><td><span>{user.phone}</span><small>{user.studentId ? `学号 ${user.studentId}` : "未填写学号"}</small></td><td>{user.school}<small>{user.grade || "未填写年级"}</small></td><td><b className={`${styles.badge} ${styles[user.verificationStatus]}`}>{statusText(user.verificationStatus)}</b></td><td>{user.role === "admin" ? "管理员" : "普通用户"}</td><td><b className={`${styles.badge} ${styles[user.status]}`}>{user.status === "active" ? "正常" : "已暂停"}</b></td><td><button onClick={() => setEditing({ type: "user", value: user })}>编辑</button></td></tr>)}</tbody></table></div>}
 
-        {tab === "posts" && <div className={styles.tableCard}><table><thead><tr><th>帖子</th><th>作者</th><th>板块</th><th>互动</th><th>状态</th><th>发布时间</th><th>操作</th></tr></thead><tbody>{filteredPosts.map((post) => <tr key={post.id}><td className={styles.titleCell}><strong>{post.title}</strong><small>{post.body}</small></td><td>{post.author}</td><td>{post.category}</td><td>{post.likes} 赞 · {post.comments} 评</td><td><b className={`${styles.badge} ${styles[post.status]}`}>{contentStatus(post.status)}</b></td><td>{formatTime(post.created_at)}</td><td><button onClick={() => setEditing({ type: "post", value: post })}>编辑</button></td></tr>)}</tbody></table></div>}
+        {tab === "posts" && <div className={styles.tableCard}><table><thead><tr><th>帖子</th><th>作者</th><th>板块</th><th>互动</th><th>状态</th><th>发布时间</th><th>操作</th></tr></thead><tbody>{filteredPosts.map((post) => <tr key={post.id}><td className={styles.titleCell}><strong>{post.title}</strong><small>{post.body}</small></td><td>{post.author}</td><td>{post.category}</td><td>{post.views} 浏览 · {post.likes} 赞 · {post.comments} 评</td><td><b className={`${styles.badge} ${styles[post.status]}`}>{contentStatus(post.status)}</b></td><td>{formatTime(post.created_at)}</td><td><button onClick={() => setEditing({ type: "post", value: post })}>编辑</button></td></tr>)}</tbody></table></div>}
 
         {tab === "comments" && <div className={styles.tableCard}><table><thead><tr><th>评论内容</th><th>作者</th><th>帖子编号</th><th>状态</th><th>发布时间</th><th>操作</th></tr></thead><tbody>{data.comments.map((comment) => <tr key={comment.id}><td className={styles.titleCell}><strong>{comment.body}</strong></td><td>{comment.author}</td><td>#{comment.post_id}</td><td><b className={`${styles.badge} ${styles[comment.status]}`}>{contentStatus(comment.status)}</b></td><td>{formatTime(comment.created_at)}</td><td><button onClick={() => setEditing({ type: "comment", value: comment })}>编辑</button></td></tr>)}</tbody></table></div>}
 
@@ -119,4 +120,4 @@ function statusText(status: string) { return status === "verified" ? "已认证"
 function contentStatus(status: string) { return status === "active" ? "公开" : status === "hidden" ? "隐藏" : "已删除"; }
 function reportStatus(status: string) { return status === "pending" ? "待处理" : status === "resolved" ? "已处理" : "已驳回"; }
 function deletionStatus(status: string) { return status === "pending" ? "待处理" : status === "completed" ? "已完成" : "已取消"; }
-function actionText(action: string) { return ({ "account.register": "注册账号", "admin.user.update": "修改用户", "admin.post.update": "修改帖子", "admin.comment.update": "修改评论", "admin.report.resolve": "处理举报", "admin.deletion.handle": "处理注销申请", "account.deletion.request": "申请注销账号", "report.create": "提交内容举报", "post.create": "发布帖子", "post.delete": "删除帖子", "comment.create": "发布评论", "comment.delete": "删除评论" } as Record<string, string>)[action] || action; }
+function actionText(action: string) { return ({ "account.register": "注册账号", "account.password.reset": "重置密码", "admin.user.update": "修改用户", "admin.post.update": "修改帖子", "admin.comment.update": "修改评论", "admin.report.resolve": "处理举报", "admin.deletion.handle": "处理注销申请", "account.deletion.request": "申请注销账号", "report.create": "提交内容举报", "post.create": "发布帖子", "post.delete": "删除帖子", "comment.create": "发布评论", "comment.delete": "删除评论" } as Record<string, string>)[action] || action; }
