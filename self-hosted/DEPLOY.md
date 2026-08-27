@@ -38,7 +38,7 @@ docker compose pull
 docker compose up -d --build
 ```
 
-请定期备份 `postgres_data` 数据卷，并把 `.env` 单独保存在安全位置。`PII_ENCRYPTION_KEY` 丢失后，已加密的姓名、手机号和学号将无法恢复。
+请定期备份 `postgres_data` 数据卷，并把 `.env` 单独保存在安全位置。`PII_ENCRYPTION_KEY` 丢失后，已加密的手机号以及用户主动补充的认证资料将无法恢复。
 
 ## 短信验证码
 

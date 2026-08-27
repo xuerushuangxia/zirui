@@ -257,7 +257,7 @@ export default function Home() {
   const myPosts = posts.filter((post) => post.ownedByCurrentUser || post.author === profile?.displayName);
   const savedPosts = posts.filter((post) => saved.includes(post.id));
   const visibleEvents = eventFilter === "全部" ? campusEvents : campusEvents.filter((event) => event.category === eventFilter);
-  const currentProfile = profile || { displayName: "黎安同学", school: "待完善院校", grade: "", bio: "完成资料后，认识更多园区同学。", avatar: "同", verificationStatus: "unverified" as const };
+  const currentProfile = profile || { displayName: "黎安同学", school: "未填写院校", grade: "", bio: "完成资料后，认识更多园区同学。", avatar: "同", verificationStatus: "unverified" as const };
 
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => undefined);
@@ -533,7 +533,7 @@ export default function Home() {
             <div className="welcome-actions"><span className={`sync-status sync-${syncState}`}><i />{syncState === "ready" ? "数据库已同步" : syncState === "error" ? "同步暂时中断" : "正在同步"}</span><button className="primary-button" onClick={() => setModal("composer")}><Plus size={17} /> 发布帖子</button></div>
           </div>
 
-          {!authenticated && syncState === "ready" && <div className="account-banner"><ShieldCheck size={16} /><span><strong>注册登录后进入社区</strong><small>使用本人学号、手机号和姓名完成注册。</small></span><a href="/auth">注册或登录</a></div>}
+          {!authenticated && syncState === "ready" && <div className="account-banner"><ShieldCheck size={16} /><span><strong>注册登录后进入社区</strong><small>使用手机号和密码即可注册，院校资料可以稍后完善。</small></span><a href="/auth">注册或登录</a></div>}
 
           <div className="mobile-channel-strip" aria-label="快速选择板块">
             {channels.slice(1).map(({ name }) => <button key={name} onClick={() => chooseChannel(name)} className={activeChannel === name ? "active" : ""}>{name}</button>)}
@@ -780,7 +780,7 @@ export default function Home() {
             <div className="modal-header"><div><span>资料将同步到你的账号</span><h2 id="profile-edit-title">编辑个人资料</h2></div><button onClick={() => setModal("profile")} aria-label="关闭"><X size={20} /></button></div>
             <form className="profile-form" onSubmit={(event) => saveProfile(event)}>
               <label>显示昵称<input name="displayName" required maxLength={24} defaultValue={currentProfile.displayName} /></label>
-              <label>所在院校<input name="school" required maxLength={40} defaultValue={currentProfile.school === "待完善院校" ? "" : currentProfile.school} placeholder="例如：中国传媒大学" /></label>
+              <label>所在院校（选填）<input name="school" maxLength={40} defaultValue={["待完善院校", "未填写院校"].includes(currentProfile.school) ? "" : currentProfile.school} placeholder="例如：中国传媒大学" /></label>
               <label>年级与身份<input name="grade" maxLength={32} defaultValue={currentProfile.grade} placeholder="例如：2025 级研究生" /></label>
               <label>个人介绍<textarea name="bio" maxLength={120} rows={3} defaultValue={currentProfile.bio} placeholder="简单介绍一下自己" /></label>
               <button className="submit-button" type="submit"><Check size={15} /> 保存并同步</button>
@@ -805,7 +805,7 @@ export default function Home() {
               <form className="price-box free-verification" onSubmit={(event) => saveProfile(event, true)}>
                 <span className="price-badge">免费认证 · 永久有效</span><p>提交校园资料</p><strong>完全免费 <em>无需支付</em></strong>
                 <label>显示昵称<input name="displayName" required maxLength={24} defaultValue={currentProfile.displayName} /></label>
-                <label>所在院校<input name="school" required maxLength={40} defaultValue={currentProfile.school === "待完善院校" ? "" : currentProfile.school} placeholder="填写入驻院校" /></label>
+                <label>所在院校<input name="school" required maxLength={40} defaultValue={["待完善院校", "未填写院校"].includes(currentProfile.school) ? "" : currentProfile.school} placeholder="填写入驻院校" /></label>
                 <label>年级与身份<input name="grade" maxLength={32} defaultValue={currentProfile.grade} placeholder="例如：2025 级本科生" /></label>
                 <input name="bio" type="hidden" value={currentProfile.bio} readOnly />
                 <button type="submit"><FileCheck2 size={16} /> 免费提交认证</button><small>{currentProfile.verificationStatus === "verified" ? "校园身份已经通过审核" : currentProfile.verificationStatus === "pending" ? "资料已提交，当前正在审核" : "提交后由管理员在后台完成审核"}</small>

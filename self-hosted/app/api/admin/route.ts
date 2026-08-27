@@ -6,7 +6,7 @@ import { cleanText, normalizePhone, normalizeStudentId } from "@/lib/validation"
 export const dynamic = "force-dynamic";
 
 type UserRow = {
-  id: string; phone_cipher: string; student_id_cipher: string; real_name_cipher: string; role: "user" | "admin";
+  id: string; phone_cipher: string; student_id_cipher: string | null; real_name_cipher: string | null; role: "user" | "admin";
   status: "active" | "suspended"; created_at: Date; last_login_at: Date | null; display_name: string; school: string;
   grade: string; verification_status: "pending" | "verified" | "rejected";
 };
@@ -48,7 +48,8 @@ export async function GET(request: Request) {
         pendingReports: Number(summary?.pending_reports || 0), pendingDeletions: Number(summary?.pending_deletions || 0),
       },
       users: users.rows.map((row) => ({
-        id: row.id, phone: decryptPii(row.phone_cipher), studentId: decryptPii(row.student_id_cipher), realName: decryptPii(row.real_name_cipher),
+        id: row.id, phone: decryptPii(row.phone_cipher), studentId: row.student_id_cipher ? decryptPii(row.student_id_cipher) : null,
+        realName: row.real_name_cipher ? decryptPii(row.real_name_cipher) : null,
         role: row.role, status: row.status, createdAt: row.created_at, lastLoginAt: row.last_login_at, displayName: row.display_name,
         school: row.school, grade: row.grade, verificationStatus: row.verification_status,
       })),
@@ -82,7 +83,7 @@ export async function PATCH(request: Request) {
       const role = payload.role === "admin" ? "admin" : "user";
       const status = payload.status === "suspended" ? "suspended" : "active";
       const verificationStatus = ["verified", "rejected"].includes(String(payload.verificationStatus)) ? String(payload.verificationStatus) : "pending";
-      if (!realName || !/^1[3-9]\d{9}$/.test(phone) || !/^[A-Z0-9_-]{4,32}$/.test(studentId) || !displayName || !school) {
+      if (!/^1[3-9]\d{9}$/.test(phone) || (studentId && !/^[A-Z0-9_-]{4,32}$/.test(studentId)) || !displayName) {
         return Response.json({ error: "用户资料格式不正确。" }, { status: 400 });
       }
       if (id === admin.id && (role !== "admin" || status !== "active")) {
@@ -93,10 +94,11 @@ export async function PATCH(request: Request) {
       await transaction(async (client) => {
         await client.query(`UPDATE accounts SET phone_hash = $1, phone_cipher = $2, student_id_hash = $3, student_id_cipher = $4,
           real_name_cipher = $5, role = $6, status = $7, updated_at = NOW() WHERE id = $8`, [
-          keyedHash(`phone:${phone}`), encryptPii(phone), keyedHash(`student:${studentId}`), encryptPii(studentId), encryptPii(realName), role, status, id,
+          keyedHash(`phone:${phone}`), encryptPii(phone), studentId ? keyedHash(`student:${studentId}`) : null,
+          studentId ? encryptPii(studentId) : null, realName ? encryptPii(realName) : null, role, status, id,
         ]);
         await client.query(`UPDATE profiles SET display_name = $1, school = $2, grade = $3, avatar = $4,
-          verification_status = $5, updated_at = NOW() WHERE user_id = $6`, [displayName, school, grade, Array.from(displayName)[0] || "同", verificationStatus, id]);
+          verification_status = $5, updated_at = NOW() WHERE user_id = $6`, [displayName, school || "未填写院校", grade, Array.from(displayName)[0] || "同", verificationStatus, id]);
         await client.query(`INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, detail, ip_hash)
           VALUES ($1, 'admin.user.update', 'account', $2, $3::jsonb, $4)`, [admin.id, id, JSON.stringify({ role, status, verificationStatus }), requestIpHash(request)]);
       });
@@ -166,7 +168,7 @@ export async function PATCH(request: Request) {
 
     return Response.json({ error: "不支持的数据类型。" }, { status: 400 });
   } catch (error) {
-    if ((error as { code?: string }).code === "23505") return Response.json({ error: "手机号或学号已被其他账号使用。" }, { status: 409 });
+    if ((error as { code?: string }).code === "23505") return Response.json({ error: "手机号或选填学号已被其他账号使用。" }, { status: 409 });
     return errorResponse(error);
   }
 }

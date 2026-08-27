@@ -14,11 +14,11 @@ export async function POST(request: Request) {
     if ("error" in validation) return Response.json({ error: validation.error }, { status: 400 });
 
     const phoneHash = keyedHash(`phone:${validation.phone}`);
-    const studentHash = keyedHash(`student:${validation.studentId}`);
+    const studentHash = validation.studentId ? keyedHash(`student:${validation.studentId}`) : null;
     const ipHash = await enforceRateLimit(request, phoneHash, "register", 5, 60);
     const passwordHash = await hashPassword(validation.password);
     const userId = randomUUID();
-    const displayName = `${Array.from(validation.realName)[0] || "黎"}同学`;
+    const displayName = `黎安同学${userId.slice(0, 4).toUpperCase()}`;
     const role = normalizePhone(process.env.ADMIN_BOOTSTRAP_PHONE) === validation.phone ? "admin" : "user";
 
     try {
@@ -30,15 +30,15 @@ export async function POST(request: Request) {
           phoneHash,
           encryptPii(validation.phone),
           studentHash,
-          encryptPii(validation.studentId),
-          encryptPii(validation.realName),
+          validation.studentId ? encryptPii(validation.studentId) : null,
+          validation.realName ? encryptPii(validation.realName) : null,
           passwordHash,
           role,
         ]);
         await client.query(`INSERT INTO profiles (user_id, display_name, school, avatar) VALUES ($1, $2, $3, $4)`, [
           userId,
           displayName,
-          validation.school,
+          validation.school || "未填写院校",
           Array.from(displayName)[0] || "同",
         ]);
         await client.query(`INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, detail, ip_hash)
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     } catch (error) {
       if ((error as { code?: string }).code === "23505") {
         await query("INSERT INTO auth_attempts (identity_hash, ip_hash, action, succeeded) VALUES ($1, $2, 'register', FALSE)", [phoneHash, ipHash]);
-        return Response.json({ error: "该手机号或学号已经注册，请直接登录。" }, { status: 409 });
+        return Response.json({ error: "该手机号已经注册，请直接登录。" }, { status: 409 });
       }
       throw error;
     }

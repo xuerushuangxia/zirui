@@ -110,11 +110,11 @@ export async function POST(request: Request) {
       const school = cleanText(payload.school, 80);
       const grade = cleanText(payload.grade, 40);
       const bio = cleanText(payload.bio, 160);
-      if (!displayName || !school) return Response.json({ error: "请填写昵称和学校。" }, { status: 400 });
+      if (!displayName || (action === "verification" && !school)) return Response.json({ error: action === "verification" ? "申请认证时请填写昵称和学校。" : "请填写昵称。" }, { status: 400 });
       const avatar = Array.from(displayName)[0] || "同";
       await query(`UPDATE profiles SET display_name = $1, school = $2, grade = $3, bio = $4, avatar = $5,
         verification_status = CASE WHEN $6 THEN 'pending' ELSE verification_status END, updated_at = NOW() WHERE user_id = $7`,
-        [displayName, school, grade, bio, avatar, action === "verification", user.id]);
+        [displayName, school || "未填写院校", grade, bio, avatar, action === "verification", user.id]);
       return Response.json({ ok: true });
     }
 
