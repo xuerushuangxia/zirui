@@ -43,3 +43,5 @@ yarn-error.log*
 
 # Local Expo scaffold used to generate the tracked mobile client.
 /mobile-app/
+# Local deployment credentials
+.deploy/
