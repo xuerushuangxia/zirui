@@ -4,8 +4,8 @@ import { cleanText } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
-const channels = new Set(["园区日常", "园区新闻", "园区地图", "美食推荐", "恋爱交友", "社团组织", "周边旅行", "园区互助"]);
-const helpTypes = new Set(["失物招领", "二手闲置", "拼车搭子", "临时求助"]);
+const channels = new Set(["园区日常", "园区新闻", "美食推荐", "恋爱交友", "社团组织", "周边旅行", "园区互助", "拼车出行", "二手市场", "跨校活动"]);
+const helpTypes = new Set(["失物招领", "临时求助"]);
 
 type PostRow = {
   id: string;
@@ -42,7 +42,7 @@ type CommentRow = {
 export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
-    const [posts, comments, likeCounts, commentCounts, liked, saved, events, channelCounts, hotPosts] = await Promise.all([
+    const [posts, comments, likeCounts, commentCounts, liked, saved, channelCounts, hotPosts] = await Promise.all([
       query<PostRow>(`SELECT p.id::text, p.user_id, pr.display_name, pr.school, pr.avatar, pr.avatar_tone, pr.verification_status,
         p.category, p.help_type, p.title, p.body, p.created_at,
         (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id)::text AS likes,
@@ -61,7 +61,6 @@ export async function GET(request: Request) {
       query<{ post_id: string; count: string }>("SELECT post_id::text, COUNT(*)::text AS count FROM community_comments WHERE status = 'active' GROUP BY post_id"),
       query<{ post_id: string }>("SELECT post_id::text FROM post_likes WHERE user_id = $1", [user.id]),
       query<{ post_id: string }>("SELECT post_id::text FROM post_saves WHERE user_id = $1", [user.id]),
-      query<{ event_id: number }>("SELECT event_id FROM event_registrations WHERE user_id = $1", [user.id]),
       query<{ category: string; count: string }>("SELECT category, COUNT(*)::text AS count FROM community_posts WHERE status = 'active' GROUP BY category"),
       query<{ id: string; title: string; category: string; views: string; likes: string; comments: string; heat: string }>(`
         SELECT p.id::text, p.title, p.category,
@@ -109,7 +108,6 @@ export async function GET(request: Request) {
       commentCounts: Object.fromEntries(commentCounts.rows.map((row) => [row.post_id, Number(row.count)])),
       likedPostIds: liked.rows.map((row) => Number(row.post_id)),
       savedPostIds: saved.rows.map((row) => Number(row.post_id)),
-      joinedEventIds: events.rows.map((row) => row.event_id),
       channelCounts: { all: Object.values(counts).reduce((sum, count) => sum + count, 0), ...counts },
       hotPosts: hotPosts.rows.map((row) => ({
         id: Number(row.id), title: row.title, category: row.category,
@@ -207,14 +205,6 @@ export async function POST(request: Request) {
       if (!deleted.rowCount) return Response.json({ error: "只能删除自己发布且仍然公开的评论。" }, { status: 403 });
       await audit(user.id, "comment.delete", "comment", String(commentId), {});
       return Response.json({ ok: true });
-    }
-
-    if (action === "event") {
-      const eventId = positiveInteger(payload.eventId);
-      if (!eventId) return Response.json({ error: "活动不存在。" }, { status: 400 });
-      const inserted = await query("INSERT INTO event_registrations (user_id, event_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING event_id", [user.id, eventId]);
-      if (!inserted.rowCount) await query("DELETE FROM event_registrations WHERE user_id = $1 AND event_id = $2", [user.id, eventId]);
-      return Response.json({ ok: true, active: Boolean(inserted.rowCount) });
     }
 
     if (action === "report") {

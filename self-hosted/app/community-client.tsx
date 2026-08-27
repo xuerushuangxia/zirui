@@ -21,14 +21,14 @@ function NotificationIcon({ size = 18, className = "", style }: IconProps) {
 
 const Bell = symbolIcon("♢"), Bookmark = symbolIcon("◇"), Bus = symbolIcon("▰"), Check = symbolIcon("✓"), ChevronRight = symbolIcon("›"),
   CircleHelp = symbolIcon("?"), Club = symbolIcon("◎"), Coffee = symbolIcon("☕"), Compass = symbolIcon("✦"), Crown = symbolIcon("♕"),
-  FileCheck2 = symbolIcon("▣"), Heart = symbolIcon("♡"), HomeIcon = symbolIcon("⌂"), ImagePlus = symbolIcon("▧"), LocateFixed = symbolIcon("⌖"),
-  LockKeyhole = symbolIcon("◆"), MapIcon = symbolIcon("⌘"), MapPin = symbolIcon("●"), Megaphone = symbolIcon("◁"), Menu = symbolIcon("≡"),
+  FileCheck2 = symbolIcon("▣"), Heart = symbolIcon("♡"), HomeIcon = symbolIcon("⌂"), ImagePlus = symbolIcon("▧"),
+  LockKeyhole = symbolIcon("◆"), Megaphone = symbolIcon("◁"), Menu = symbolIcon("≡"),
   MessageCircle = symbolIcon("○"), MoreHorizontal = symbolIcon("···"), Newspaper = symbolIcon("▤"), Plus = symbolIcon("＋"), RefreshCw = symbolIcon("↻"),
   Search = symbolIcon("⌕"), Send = symbolIcon("↗"), ShieldCheck = symbolIcon("✓"), Sparkles = symbolIcon("✦"), TentTree = symbolIcon("△"),
-  TicketCheck = symbolIcon("◉"), UserRound = symbolIcon("○"), Users = symbolIcon("◎"), UtensilsCrossed = symbolIcon("⊹"), X = symbolIcon("×");
+  TicketCheck = symbolIcon("◉"), Users = symbolIcon("◎"), UtensilsCrossed = symbolIcon("⊹"), X = symbolIcon("×");
 
-type Channel = "全部" | "园区日常" | "园区新闻" | "园区地图" | "美食推荐" | "恋爱交友" | "社团组织" | "周边旅行" | "园区互助";
-type HelpType = "全部互助" | "失物招领" | "二手闲置" | "拼车搭子" | "临时求助";
+type Channel = "全部" | "园区日常" | "园区新闻" | "美食推荐" | "恋爱交友" | "社团组织" | "周边旅行" | "园区互助" | "拼车出行" | "二手市场" | "跨校活动";
+type HelpType = "全部互助" | "失物招领" | "临时求助";
 
 type Post = {
   id: number;
@@ -89,7 +89,6 @@ type CommunitySnapshot = {
   commentCounts: Record<string, number>;
   likedPostIds: number[];
   savedPostIds: number[];
-  joinedEventIds: number[];
   channelCounts: Record<string, number> & { all: number };
   hotPosts: HotPost[];
 };
@@ -99,13 +98,13 @@ type HotPost = { id: number; title: string; category: Channel; views: number; li
 type ChatMessage = { id: number; fromMe?: boolean; body: string; time: string };
 type ChatContact = { id: number; name: string; school: string; avatar: string; avatarTone: string; last: string; time: string; unread: number; online?: boolean; messages: ChatMessage[] };
 type CampusNotification = { id: number; title: string; body: string; time: string; kind: "互动" | "园区" | "系统" };
-type CampusEvent = { id: number; day: string; weekday: string; month: string; category: "市集" | "运动" | "分享" | "公益"; title: string; organizer: string; venue: string; time: string; joined: number; capacity: number; description: string };
-
 const channels: { name: Channel; icon: ComponentType<IconProps> }[] = [
   { name: "全部", icon: HomeIcon },
   { name: "园区日常", icon: Coffee },
   { name: "园区新闻", icon: Newspaper },
-  { name: "园区地图", icon: MapIcon },
+  { name: "拼车出行", icon: Bus },
+  { name: "二手市场", icon: Bookmark },
+  { name: "跨校活动", icon: Compass },
   { name: "美食推荐", icon: UtensilsCrossed },
   { name: "恋爱交友", icon: Heart },
   { name: "社团组织", icon: Users },
@@ -113,7 +112,13 @@ const channels: { name: Channel; icon: ComponentType<IconProps> }[] = [
   { name: "园区互助", icon: CircleHelp },
 ];
 
-const helpTypes: HelpType[] = ["全部互助", "失物招领", "二手闲置", "拼车搭子", "临时求助"];
+const helpTypes: HelpType[] = ["全部互助", "失物招领", "临时求助"];
+
+const channelGuides: Partial<Record<Channel, { eyebrow: string; title: string; body: string }>> = {
+  "拼车出行": { eyebrow: "真实行程，自主联系", title: "拼车出行", body: "写清出发时间、起终点和剩余人数；通过评论沟通，费用以正规平台订单为准。" },
+  "二手市场": { eyebrow: "园区面交，先验后付", title: "二手市场", body: "出售、求购和赠送都可以发布；请写清价格、成色和面交区域，不要公开私人联系方式。" },
+  "跨校活动": { eyebrow: "跨校发起，共同参与", title: "跨校活动", body: "发布讲座、比赛、市集或社团活动，写明时间、地点、主办方和报名方式。" },
+};
 
 const initialPosts: Post[] = [
   {
@@ -154,13 +159,13 @@ const initialPosts: Post[] = [
   },
   {
     id: 7, author: "梁同学", school: "北京邮电大学", time: "52 分钟前", avatar: "梁", avatarTone: "sand",
-    category: "园区互助", helpType: "二手闲置", title: "出一盏宿舍书桌灯，九成新，35 元可园区面交",
+    category: "二手市场", title: "出一盏宿舍书桌灯，九成新，35 元可园区面交",
     body: "三档亮度、Type-C 供电，搬宿舍用不上了。生活区或教学区都可以约时间当面确认后再交易。",
     likes: 18, comments: 12,
   },
   {
     id: 8, author: "周末回家", school: "中央民族大学", time: "1 小时前", avatar: "车", avatarTone: "mint",
-    category: "园区互助", helpType: "拼车搭子", title: "周五 17:40 从园区去陵水站，还差两位同学",
+    category: "拼车出行", title: "周五 17:40 从园区去陵水站，还差两位同学",
     body: "18:36 的动车，计划提前约一小时出发，车费大家按平台订单均摊。只在园区公共区域集合。",
     likes: 27, comments: 15,
   },
@@ -206,20 +211,6 @@ const initialNotifications: CampusNotification[] = [
   { id: 4, title: "校园身份认证成功", body: "你的认证标识已生效，有效期至 2027 年 8 月。", time: "昨天", kind: "系统" },
 ];
 
-const campusEvents: CampusEvent[] = [
-  { id: 1, day: "21", weekday: "周四", month: "8月", category: "市集", title: "黎安跨校夏夜市集", organizer: "园区学生联合会", venue: "椰林广场", time: "19:00—21:30", joined: 32, capacity: 60, description: "校园手作、旧物交换和社团摊位集中开放。报名后可领取入场提醒，摊主需另行提交摊位申请。" },
-  { id: 2, day: "22", weekday: "周五", month: "8月", category: "分享", title: "第一次做校园项目：从想法到落地", organizer: "黎安创新社", venue: "公共教学楼 A203", time: "19:30—21:00", joined: 41, capacity: 48, description: "三位跨校项目负责人分享组队、验证需求和寻找资源的真实经验，现场开放提问。" },
-  { id: 3, day: "23", weekday: "周六", month: "8月", category: "运动", title: "跨校羽毛球新手友谊赛", organizer: "黎安羽毛球社", venue: "风雨球场", time: "16:00—18:30", joined: 26, capacity: 32, description: "零基础也可以参加，按水平随机分组。现场提供公共球拍，球鞋和饮用水需自备。" },
-  { id: 4, day: "24", weekday: "周日", month: "8月", category: "公益", title: "黎安港海岸净滩行动", organizer: "蓝湾环保志愿队", venue: "园区南门集合", time: "08:00—10:30", joined: 54, capacity: 80, description: "统一乘车前往安全开放海岸线，工具和保险由组织方提供，建议穿长裤和防滑鞋。" },
-];
-
-const points = [
-  { name: "共享图书馆", type: "学习", detail: "开放至 23:00 · 当前较空", x: "48%", y: "38%", icon: "书" },
-  { name: "二食堂", type: "美食", detail: "营业至 21:30 · 海南粉推荐", x: "25%", y: "67%", icon: "食" },
-  { name: "风雨球场", type: "运动", detail: "今日 19:00 后有空场", x: "70%", y: "62%", icon: "动" },
-  { name: "校车总站", type: "出行", detail: "下一班 18:20 发车", x: "79%", y: "25%", icon: "车" },
-];
-
 export default function Home() {
   const [activeChannel, setActiveChannel] = useState<Channel>("全部");
   const [activeTab, setActiveTab] = useState("推荐");
@@ -233,8 +224,6 @@ export default function Home() {
   const [activeChatId, setActiveChatId] = useState(1);
   const [readNotifications, setReadNotifications] = useState<number[]>([4]);
   const [profileTab, setProfileTab] = useState<"动态" | "收藏">("动态");
-  const [eventFilter, setEventFilter] = useState<"全部" | CampusEvent["category"]>("全部");
-  const [joinedEvents, setJoinedEvents] = useState<number[]>([]);
   const [channelCounts, setChannelCounts] = useState<Record<string, number> & { all: number }>({ all: 0 });
   const [hotPosts, setHotPosts] = useState<HotPost[]>([]);
   const [profile, setProfile] = useState<CommunityProfile | null>(null);
@@ -243,9 +232,8 @@ export default function Home() {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [liked, setLiked] = useState<number[]>([]);
   const [saved, setSaved] = useState<number[]>([]);
-  const [modal, setModal] = useState<"composer" | "comments" | "events" | "inbox" | "notifications" | "platforms" | "profile" | "profileEdit" | "map" | "verify" | "rules" | "report" | "deletion" | null>(null);
+  const [modal, setModal] = useState<"composer" | "comments" | "inbox" | "notifications" | "platforms" | "profile" | "profileEdit" | "verify" | "rules" | "report" | "deletion" | null>(null);
   const [reportTarget, setReportTarget] = useState<{ entityType: "post" | "comment"; entityId: number } | null>(null);
-  const [mapPoint, setMapPoint] = useState(0);
   const [toast, setToast] = useState("");
   const viewedPostIds = useRef(new Set<number>());
 
@@ -264,7 +252,6 @@ export default function Home() {
   const unreadNotifications = initialNotifications.filter((item) => !readNotifications.includes(item.id)).length;
   const myPosts = posts.filter((post) => post.ownedByCurrentUser || post.author === profile?.displayName);
   const savedPosts = posts.filter((post) => saved.includes(post.id));
-  const visibleEvents = eventFilter === "全部" ? campusEvents : campusEvents.filter((event) => event.category === eventFilter);
   const currentProfile = profile || { displayName: "黎安同学", school: "未填写院校", grade: "", bio: "完成资料后，认识更多园区同学。", avatar: "同", verificationStatus: "unverified" as const };
 
   useEffect(() => {
@@ -333,7 +320,6 @@ export default function Home() {
       setComments(data.comments);
       setLiked(data.likedPostIds);
       setSaved(data.savedPostIds);
-      setJoinedEvents(data.joinedEventIds);
       setChannelCounts(data.channelCounts);
       setHotPosts(data.hotPosts);
       setProfile(data.profile);
@@ -435,19 +421,6 @@ export default function Home() {
     if (!body) return;
     setChats((current) => current.map((chat) => chat.id === activeChatId ? { ...chat, last: body, time: "刚刚", messages: [...chat.messages, { id: Date.now(), fromMe: true, body, time: "刚刚" }] } : chat));
     form.reset();
-  }
-
-  async function toggleEventRegistration(id: number) {
-    const isJoined = joinedEvents.includes(id);
-    setJoinedEvents((current) => isJoined ? current.filter((eventId) => eventId !== id) : [...current, id]);
-    try {
-      await apiAction({ action: "event", eventId: id });
-      await loadCommunity();
-      notify(isJoined ? "已取消报名" : "报名成功，已同步到账号");
-    } catch (error) {
-      await loadCommunity();
-      notify(error instanceof Error ? error.message : "报名操作失败");
-    }
   }
 
   async function installWebApp() {
@@ -633,6 +606,13 @@ export default function Home() {
             {channels.slice(1).map(({ name }) => <button key={name} onClick={() => chooseChannel(name)} className={activeChannel === name ? "active" : ""}>{name}</button>)}
           </div>
 
+          {channelGuides[activeChannel] && (
+            <section className={`channel-guide guide-${activeChannel}`}>
+              <div><span>{channelGuides[activeChannel]?.eyebrow}</span><h2>{channelGuides[activeChannel]?.title}</h2><p>{channelGuides[activeChannel]?.body}</p></div>
+              <button onClick={() => setModal("composer")}><Plus size={15} /> 在这里发布</button>
+            </section>
+          )}
+
           {activeChannel === "园区互助" && (
             <div className="help-filter-strip" aria-label="筛选互助类型">
               <span className="help-filter-label"><CircleHelp size={15} /> 园区互助</span>
@@ -690,12 +670,12 @@ export default function Home() {
             <span className="identity-icon"><ShieldCheck size={20} /></span><span><strong>{currentProfile.verificationStatus === "verified" ? "校园身份已认证" : currentProfile.verificationStatus === "pending" ? "校园资料审核中" : "校园资料需更新"}</strong><small>{currentProfile.verificationStatus === "verified" ? "跨校交流更安心" : "点击查看认证进度"}</small></span><ChevronRight size={15} />
           </button>
           <section className="rail-card quick-help-card">
-            <div className="section-heading"><h2><CircleHelp size={15} /> 园区互助</h2><button onClick={() => chooseHelp("全部互助")}>查看全部 <ChevronRight size={12} /></button></div>
+            <div className="section-heading"><h2><Compass size={15} /> 常用服务</h2><button onClick={() => chooseChannel("全部")}>全部动态 <ChevronRight size={12} /></button></div>
             <div className="quick-help-grid">
-              <button onClick={() => chooseHelp("失物招领")}><span>寻</span>失物招领</button>
-              <button onClick={() => chooseHelp("二手闲置")}><span>换</span>二手闲置</button>
-              <button onClick={() => chooseHelp("拼车搭子")}><span>行</span>拼车搭子</button>
-              <button onClick={() => chooseHelp("临时求助")}><span>帮</span>临时求助</button>
+              <button onClick={() => chooseChannel("拼车出行")}><span>行</span>拼车出行</button>
+              <button onClick={() => chooseChannel("二手市场")}><span>换</span>二手市场</button>
+              <button onClick={() => chooseChannel("跨校活动")}><span>聚</span>跨校活动</button>
+              <button onClick={() => chooseHelp("全部互助")}><span>帮</span>园区互助</button>
             </div>
           </section>
           <section className="rail-card">
@@ -706,27 +686,15 @@ export default function Home() {
             </ol>
             <p className="hot-method">近 7 天按真实浏览、点赞和评论计算；同一账号浏览仅计 1 次。</p>
           </section>
-          <section className="rail-card map-card">
-            <div className="section-heading"><h2><MapPin size={15} /> 园区地图</h2><button onClick={() => setModal("map")}>展开 <ChevronRight size={12} /></button></div>
-            <button className="mini-map" aria-label="打开园区地图" onClick={() => setModal("map")}>
-              <span className="road road-a" /><span className="road road-b" />
-              <b className="pin p1">食堂</b><b className="pin p2">图书馆</b><b className="pin p3">宿舍</b><LocateFixed className="my-location" size={14} />
-            </button>
-          </section>
-          <section className="rail-card event-card">
-            <div className="event-date"><b>21</b><span>AUG</span></div>
-            <div><small>本周四 · 19:00</small><strong>跨校夏夜市集</strong><p>椰林广场 · 32 人感兴趣</p></div>
-            <button aria-label="打开活动日历" title="活动日历" onClick={() => setModal("events")}><ChevronRight size={16} /></button>
-          </section>
         </aside>
       </div>
 
       <nav className="mobile-bottom-nav" aria-label="移动端主导航">
-        <button className="active" onClick={() => chooseChannel("全部")}><HomeIcon size={19} /><span>首页</span></button>
-        <button onClick={() => setModal("map")}><MapIcon size={19} /><span>地图</span></button>
+        <button className={activeChannel === "全部" ? "active" : ""} onClick={() => chooseChannel("全部")}><HomeIcon size={19} /><span>首页</span></button>
+        <button className={activeChannel === "二手市场" ? "active" : ""} onClick={() => chooseChannel("二手市场")}><Bookmark size={19} /><span>二手</span></button>
         <button className="mobile-create" onClick={() => setModal("composer")} aria-label="发布帖子"><Plus size={23} /></button>
-        <button onClick={() => setModal("events")}><Compass size={19} /><span>活动</span></button>
-        <button onClick={() => setModal("profile")}><UserRound size={19} /><span>我的</span></button>
+        <button className={activeChannel === "拼车出行" ? "active" : ""} onClick={() => chooseChannel("拼车出行")}><Bus size={19} /><span>拼车</span></button>
+        <button className={activeChannel === "跨校活动" ? "active" : ""} onClick={() => chooseChannel("跨校活动")}><Compass size={19} /><span>活动</span></button>
       </nav>
 
       {modal === "composer" && (
@@ -735,32 +703,12 @@ export default function Home() {
             <div className="modal-header"><div><span>发一条校园动态</span><h2 id="composer-title">发布新帖子</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
             <form onSubmit={publishPost}>
               <label>选择板块<select name="category" defaultValue={activeChannel === "全部" ? "园区日常" : activeChannel}>{channels.slice(1).map(({ name }) => <option key={name}>{name}</option>)}</select></label>
-              <label>互助类型（选择园区互助时生效）<select name="helpType" defaultValue={helpFilter === "全部互助" ? "临时求助" : helpFilter}>{helpTypes.slice(1).map((type) => <option key={type}>{type}</option>)}</select></label>
+              <label>互助类型（仅“园区互助”需要选择）<select name="helpType" defaultValue={helpFilter === "全部互助" ? "临时求助" : helpFilter}>{helpTypes.slice(1).map((type) => <option key={type}>{type}</option>)}</select></label>
               <label>标题<input name="title" required maxLength={42} placeholder="一句话讲清楚你想聊什么" /></label>
               <label>正文<textarea name="body" required maxLength={500} rows={5} placeholder="分享细节，让更多同学参与讨论…" /></label>
               <div className="composer-tools"><button type="button" onClick={() => notify("正式版可上传最多 9 张图片")}><ImagePlus size={17} /> 添加图片</button><span>友善发言，保护个人隐私</span></div>
               <button className="submit-button" type="submit"><Send size={16} /> 确认发布</button>
             </form>
-          </section>
-        </div>
-      )}
-
-      {modal === "map" && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
-          <section className="modal map-modal" role="dialog" aria-modal="true" aria-labelledby="map-title" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><span>在黎安不迷路</span><h2 id="map-title">园区探索地图</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
-            <div className="map-layout">
-              <div className="poi-list">
-                <label><Search size={15} /><input placeholder="搜索教学楼、食堂或设施" /></label>
-                {points.map((point, index) => <button className={mapPoint === index ? "active" : ""} key={point.name} onClick={() => setMapPoint(index)}><span>{point.icon}</span><span><strong>{point.name}</strong><small>{point.detail}</small></span><ChevronRight size={15} /></button>)}
-              </div>
-              <div className="full-map">
-                <span className="map-water">黎安港</span><span className="map-path path-one" /><span className="map-path path-two" /><span className="map-path path-three" />
-                {[0, 1, 2, 3, 4, 5].map((item) => <span className={`map-building building-${item}`} key={item} />)}
-                {points.map((point, index) => <button key={point.name} className={mapPoint === index ? "map-pin active" : "map-pin"} style={{ left: point.x, top: point.y }} onClick={() => setMapPoint(index)} aria-label={point.name}><MapPin size={16} /><span>{point.name}</span></button>)}
-                <div className="map-detail"><span>{points[mapPoint].icon}</span><div><strong>{points[mapPoint].name}</strong><small>{points[mapPoint].detail}</small></div><button onClick={() => notify("路线已规划，步行约 8 分钟")}><LocateFixed size={14} /> 去这里</button></div>
-              </div>
-            </div>
           </section>
         </div>
       )}
@@ -787,28 +735,6 @@ export default function Home() {
               <div><span className="post-avatar sand">林</span><textarea id="comment-input" name="comment" required maxLength={280} rows={2} placeholder={replyTo ? `回复 @${replyTo}，友善交流…` : "写下你的看法，友善交流…"} /><button type="submit"><Send size={15} /> 发布</button></div>
               <small>请勿公开本人或他人的学号、电话、住址等隐私信息</small>
             </form>
-          </section>
-        </div>
-      )}
-
-      {modal === "events" && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
-          <section className="modal events-modal" role="dialog" aria-modal="true" aria-labelledby="events-title" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="modal-header"><div><span>本周共有 {campusEvents.length} 场跨校活动</span><h2 id="events-title">活动日历</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
-            <div className="event-calendar-head">
-              <div className="calendar-month"><button onClick={() => notify("已经是当前月份")}>‹</button><strong>2026 年 8 月</strong><button onClick={() => notify("下一月活动正在征集中")}>›</button></div>
-              <div className="event-filters">{(["全部", "市集", "运动", "分享", "公益"] as const).map((filter) => <button key={filter} className={eventFilter === filter ? "active" : ""} onClick={() => setEventFilter(filter)}>{filter}</button>)}</div>
-            </div>
-            <div className="event-list">{visibleEvents.map((event) => {
-              const isJoined = joinedEvents.includes(event.id);
-              const currentJoined = event.joined + (isJoined ? 1 : 0);
-              return <article className="event-item" key={event.id}>
-                <div className="event-day"><span>{event.month}</span><strong>{event.day}</strong><small>{event.weekday}</small></div>
-                <div className="event-main"><span className={`event-category event-${event.category}`}>{event.category}</span><h3>{event.title}</h3><p>{event.description}</p><div className="event-meta"><span><Users size={13} /> {event.organizer}</span><span><MapPin size={13} /> {event.venue}</span><span><TicketCheck size={13} /> {event.time}</span></div><div className="event-capacity"><span><i style={{ width: `${Math.min(100, currentJoined / event.capacity * 100)}%` }} /></span><small>{currentJoined}/{event.capacity} 人</small></div></div>
-                <button className={isJoined ? "joined" : ""} onClick={() => toggleEventRegistration(event.id)}>{isJoined ? <><Check size={13} /> 已报名</> : "立即报名"}</button>
-              </article>;
-            })}</div>
-            <div className="event-footer-note"><ShieldCheck size={14} /><span>仅认证园区学生可报名；活动变更将通过站内通知提醒。</span><button onClick={() => notify("活动发布申请已记录")}>发布活动</button></div>
           </section>
         </div>
       )}
@@ -860,7 +786,7 @@ export default function Home() {
           <section className="modal profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-header profile-header-actions"><div><span>我的校园主页</span><h2 id="profile-title">个人中心</h2></div><div className="profile-account-actions">{profile?.role === "admin" && <a href="/admin">管理后台</a>}<button onClick={() => setModal("deletion")}>注销账号</button><button className="logout-button" onClick={logout}>退出登录</button><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div></div>
             <div className="profile-hero"><span className="profile-avatar">{currentProfile.avatar}<i><Check size={10} /></i></span><div><h3>{currentProfile.displayName} <span>{currentProfile.verificationStatus === "verified" ? "已认证" : currentProfile.verificationStatus === "pending" ? "审核中" : currentProfile.verificationStatus === "rejected" ? "需补充资料" : "已登录"}</span></h3><p>{currentProfile.school}{currentProfile.grade ? ` · ${currentProfile.grade}` : ""}</p><small>{currentProfile.bio || "完善资料，让园区里的同学更了解你。"}</small></div><button onClick={() => setModal("profileEdit")}>编辑资料</button></div>
-            <div className="profile-stats"><span><strong>{myPosts.length}</strong>动态</span><span><strong>{myPosts.reduce((sum, post) => sum + post.likes, 0)}</strong>获赞</span><span><strong>{saved.length}</strong>收藏</span><span><strong>{joinedEvents.length}</strong>活动</span></div>
+            <div className="profile-stats"><span><strong>{myPosts.length}</strong>动态</span><span><strong>{myPosts.reduce((sum, post) => sum + post.likes, 0)}</strong>获赞</span><span><strong>{saved.length}</strong>收藏</span><span><strong>{myPosts.filter((post) => post.category === "跨校活动").length}</strong>活动</span></div>
             <div className="profile-tabs">{(["动态", "收藏"] as const).map((tab) => <button key={tab} className={profileTab === tab ? "active" : ""} onClick={() => setProfileTab(tab)}>{tab}</button>)}</div>
             <div className="profile-posts">{(profileTab === "动态" ? myPosts : savedPosts).length ? (profileTab === "动态" ? myPosts : savedPosts).map((post) => <button key={post.id} onClick={() => openComments(post.id)}><span className={`topic-tag tag-${post.category}`}># {post.category}</span><strong>{post.title}</strong><p>{post.body}</p><small>{post.likes + (liked.includes(post.id) ? 1 : 0)} 赞 · {post.comments} 评论</small></button>) : <div className="profile-empty"><Bookmark size={24} /><strong>还没有收藏内容</strong><span>在帖子右下角点收藏，就会出现在这里。</span></div>}</div>
           </section>
