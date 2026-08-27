@@ -222,7 +222,6 @@ export default function Home() {
   const [query, setQuery] = useState("");
   const [posts, setPosts] = useState<Post[]>([]);
   const [comments, setComments] = useState<CommunityComment[]>([]);
-  const [commentLikes, setCommentLikes] = useState<number[]>([]);
   const [commentPostId, setCommentPostId] = useState<number | null>(null);
   const [replyTo, setReplyTo] = useState("");
   const [chats, setChats] = useState(initialChats);
@@ -237,7 +236,8 @@ export default function Home() {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const [liked, setLiked] = useState<number[]>([]);
   const [saved, setSaved] = useState<number[]>([]);
-  const [modal, setModal] = useState<"composer" | "comments" | "events" | "inbox" | "notifications" | "platforms" | "profile" | "profileEdit" | "map" | "verify" | "rules" | null>(null);
+  const [modal, setModal] = useState<"composer" | "comments" | "events" | "inbox" | "notifications" | "platforms" | "profile" | "profileEdit" | "map" | "verify" | "rules" | "report" | "deletion" | null>(null);
+  const [reportTarget, setReportTarget] = useState<{ entityType: "post" | "comment"; entityId: number } | null>(null);
   const [mapPoint, setMapPoint] = useState(0);
   const [toast, setToast] = useState("");
 
@@ -433,7 +433,8 @@ export default function Home() {
 
   async function deletePost(post: Post) {
     if (!post.ownedByCurrentUser) {
-      notify("举报入口将在内容安全功能中统一处理");
+      setReportTarget({ entityType: "post", entityId: post.id });
+      setModal("report");
       return;
     }
     if (!window.confirm(`确定删除“${post.title}”吗？删除后普通用户将无法看到。`)) return;
@@ -455,6 +456,52 @@ export default function Home() {
       notify("评论已删除");
     } catch (error) {
       notify(error instanceof Error ? error.message : "删除失败");
+    }
+  }
+
+  function reportComment(comment: CommunityComment) {
+    setReportTarget({ entityType: "comment", entityId: comment.id });
+    setModal("report");
+  }
+
+  async function submitReport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!reportTarget) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    try {
+      await apiAction({ action: "report", ...reportTarget, reason: String(data.get("reason") || ""), detail: String(data.get("detail") || "") });
+      form.reset();
+      setReportTarget(null);
+      setModal(null);
+      notify("举报已提交，管理员会在后台复核");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "举报提交失败");
+    }
+  }
+
+  async function submitDeletionRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const reason = String(new FormData(form).get("reason") || "");
+    try {
+      await apiAction({ action: "deletionRequest", reason });
+      setModal("profile");
+      notify("注销申请已提交，请等待管理员处理");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "申请提交失败");
+    }
+  }
+
+  async function sharePost(post: Post) {
+    const text = `${post.title}\n${window.location.origin}`;
+    const canShare = typeof navigator.share === "function";
+    try {
+      if (canShare) await navigator.share({ title: post.title, text: post.body, url: window.location.href });
+      else await navigator.clipboard.writeText(text);
+      notify(canShare ? "分享面板已打开" : "帖子标题和网址已复制");
+    } catch (error) {
+      if ((error as { name?: string }).name !== "AbortError") notify("暂时无法分享，请复制浏览器地址");
     }
   }
 
@@ -497,9 +544,6 @@ export default function Home() {
         </label>
         <nav className="top-actions" aria-label="账户操作">
           {profile?.role === "admin" && <a className="admin-top-button" href="/admin">管理后台</a>}
-          <button className="platform-top-button" onClick={() => setModal("platforms")}><span>▦</span> 多端</button>
-          <button className="icon-button tooltip has-count" data-tip="私信" aria-label="私信" onClick={openInbox}><CommentThreadIcon size={19} /><b>{chats.reduce((sum, chat) => sum + chat.unread, 0)}</b></button>
-          <button className={`icon-button tooltip ${unreadNotifications ? "has-dot" : ""}`} data-tip="通知" aria-label="通知" onClick={() => setModal("notifications")}><NotificationIcon size={19} /></button>
           <button className="avatar-button tooltip" data-tip="个人主页" aria-label="打开个人资料" onClick={() => setModal("profile")}>{profile?.avatar || "同"}</button>
         </nav>
       </header>
@@ -580,7 +624,7 @@ export default function Home() {
                   <div>
                     <button className={liked.includes(post.id) ? "liked" : ""} onClick={() => toggleLike(post.id)} aria-label={liked.includes(post.id) ? "取消点赞" : "点赞"}><Heart size={17} fill={liked.includes(post.id) ? "currentColor" : "none"} /> {post.likes + (liked.includes(post.id) ? 1 : 0)}</button>
                     <button onClick={() => openComments(post.id)} aria-label={`查看${post.comments}条评论`}><CommentThreadIcon size={17} /> {post.comments}</button>
-                    <button onClick={() => notify("帖子链接已准备好分享")} aria-label="分享帖子"><Send size={16} /> 分享</button>
+                    <button onClick={() => void sharePost(post)} aria-label="分享帖子"><Send size={16} /> 分享</button>
                   </div>
                   <button className={saved.includes(post.id) ? "saved" : ""} onClick={() => toggleSave(post.id)} aria-label={saved.includes(post.id) ? "取消收藏" : "收藏"}><Bookmark size={17} fill={saved.includes(post.id) ? "currentColor" : "none"} /></button>
                 </footer>
@@ -678,13 +722,12 @@ export default function Home() {
             <div className="comment-context"><span># {selectedCommentPost.category}{selectedCommentPost.helpType ? ` · ${selectedCommentPost.helpType}` : ""}</span><strong>{selectedCommentPost.title}</strong><p>{selectedCommentPost.body}</p></div>
             <div className="comment-list">
               {selectedComments.length > 0 ? selectedComments.map((comment) => {
-                const isLiked = commentLikes.includes(comment.id);
                 return <article className="comment-item" key={comment.id}>
                   <span className={`post-avatar ${comment.avatarTone}`}>{comment.avatar}</span>
                   <div className="comment-content">
                     <header><strong>{comment.author}{comment.authorLiked && <span className="author-badge">作者</span>}</strong><small>{comment.school} · {comment.time}</small></header>
                     <p>{comment.replyTo && <span className="reply-target">回复 @{comment.replyTo}：</span>}{comment.body}</p>
-                    <footer><button onClick={() => setCommentLikes((current) => isLiked ? current.filter((id) => id !== comment.id) : [...current, comment.id])} className={isLiked ? "liked" : ""}><Heart size={14} fill={isLiked ? "currentColor" : "none"} /> {comment.likes + (isLiked ? 1 : 0)}</button><button onClick={() => { setReplyTo(comment.author); window.setTimeout(() => document.querySelector<HTMLTextAreaElement>("#comment-input")?.focus(), 0); }}>回复</button>{comment.ownedByCurrentUser && <button onClick={() => void deleteComment(comment)}>删除</button>}</footer>
+                    <footer><button onClick={() => { setReplyTo(comment.author); window.setTimeout(() => document.querySelector<HTMLTextAreaElement>("#comment-input")?.focus(), 0); }}>回复</button>{comment.ownedByCurrentUser ? <button onClick={() => void deleteComment(comment)}>删除</button> : <button onClick={() => reportComment(comment)}>举报</button>}</footer>
                   </div>
                 </article>;
               }) : <div className="comment-empty"><CommentThreadIcon size={28} /><strong>还没有同学留言</strong><span>来做第一个认真回复的人吧。</span></div>}
@@ -765,7 +808,7 @@ export default function Home() {
       {modal === "profile" && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
           <section className="modal profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="modal-header profile-header-actions"><div><span>我的校园主页</span><h2 id="profile-title">个人中心</h2></div><div className="profile-account-actions">{profile?.role === "admin" && <a href="/admin">管理后台</a>}<button className="logout-button" onClick={logout}>退出登录</button><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div></div>
+            <div className="modal-header profile-header-actions"><div><span>我的校园主页</span><h2 id="profile-title">个人中心</h2></div><div className="profile-account-actions">{profile?.role === "admin" && <a href="/admin">管理后台</a>}<button onClick={() => setModal("deletion")}>注销账号</button><button className="logout-button" onClick={logout}>退出登录</button><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div></div>
             <div className="profile-hero"><span className="profile-avatar">{currentProfile.avatar}<i><Check size={10} /></i></span><div><h3>{currentProfile.displayName} <span>{currentProfile.verificationStatus === "verified" ? "已认证" : currentProfile.verificationStatus === "pending" ? "审核中" : currentProfile.verificationStatus === "rejected" ? "需补充资料" : "已登录"}</span></h3><p>{currentProfile.school}{currentProfile.grade ? ` · ${currentProfile.grade}` : ""}</p><small>{currentProfile.bio || "完善资料，让园区里的同学更了解你。"}</small></div><button onClick={() => setModal("profileEdit")}>编辑资料</button></div>
             <div className="profile-stats"><span><strong>{myPosts.length}</strong>动态</span><span><strong>{myPosts.reduce((sum, post) => sum + post.likes, 0)}</strong>获赞</span><span><strong>{saved.length}</strong>收藏</span><span><strong>{joinedEvents.length}</strong>活动</span></div>
             <div className="profile-tabs">{(["动态", "收藏"] as const).map((tab) => <button key={tab} className={profileTab === tab ? "active" : ""} onClick={() => setProfileTab(tab)}>{tab}</button>)}</div>
@@ -784,6 +827,32 @@ export default function Home() {
               <label>年级与身份<input name="grade" maxLength={32} defaultValue={currentProfile.grade} placeholder="例如：2025 级研究生" /></label>
               <label>个人介绍<textarea name="bio" maxLength={120} rows={3} defaultValue={currentProfile.bio} placeholder="简单介绍一下自己" /></label>
               <button className="submit-button" type="submit"><Check size={15} /> 保存并同步</button>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {modal === "report" && reportTarget && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
+          <section className="modal profile-edit-modal" role="dialog" aria-modal="true" aria-labelledby="report-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header"><div><span>帮助维护社区秩序</span><h2 id="report-title">举报{reportTarget.entityType === "post" ? "帖子" : "评论"}</h2></div><button onClick={() => setModal(null)} aria-label="关闭"><X size={20} /></button></div>
+            <form className="profile-form" onSubmit={submitReport}>
+              <label>举报原因<select name="reason" required defaultValue=""><option value="" disabled>请选择原因</option><option>垃圾广告</option><option>欺诈风险</option><option>人身攻击</option><option>隐私泄露</option><option>不实信息</option><option>其他</option></select></label>
+              <label>补充说明（选填）<textarea name="detail" maxLength={500} rows={4} placeholder="说明具体问题，便于管理员复核" /></label>
+              <button className="submit-button" type="submit"><ShieldCheck size={15} /> 提交举报</button>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {modal === "deletion" && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal("profile")}>
+          <section className="modal profile-edit-modal" role="dialog" aria-modal="true" aria-labelledby="deletion-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header"><div><span>账号与数据处理</span><h2 id="deletion-title">申请注销账号</h2></div><button onClick={() => setModal("profile")} aria-label="关闭"><X size={20} /></button></div>
+            <form className="profile-form" onSubmit={submitDeletionRequest}>
+              <p>提交后管理员会核对未完成事项，并停用账号、清理可识别注册资料。公开内容会按社区规则进行匿名化或保留必要记录。</p>
+              <label>注销原因（选填）<textarea name="reason" maxLength={300} rows={4} placeholder="可以告诉我们离开的原因" /></label>
+              <button className="submit-button" type="submit">确认提交注销申请</button>
             </form>
           </section>
         </div>
