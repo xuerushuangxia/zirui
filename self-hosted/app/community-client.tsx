@@ -63,6 +63,7 @@ type CommunityComment = {
   likes: number;
   replyTo?: string;
   authorLiked?: boolean;
+  ownedByCurrentUser?: boolean;
 };
 
 type CommunityProfile = {
@@ -219,8 +220,8 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState("推荐");
   const [helpFilter, setHelpFilter] = useState<HelpType>("全部互助");
   const [query, setQuery] = useState("");
-  const [posts, setPosts] = useState(initialPosts);
-  const [comments, setComments] = useState(initialComments);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [comments, setComments] = useState<CommunityComment[]>([]);
   const [commentLikes, setCommentLikes] = useState<number[]>([]);
   const [commentPostId, setCommentPostId] = useState<number | null>(null);
   const [replyTo, setReplyTo] = useState("");
@@ -280,15 +281,8 @@ export default function Home() {
         return;
       }
       if (!response.ok) throw new Error(data.error || "数据同步失败");
-      const likedSet = new Set(data.likedPostIds);
-      const remotePosts = data.posts.map((post) => ({ ...post, likes: Math.max(0, post.likes - (likedSet.has(post.id) ? 1 : 0)) }));
-      const demoPosts = initialPosts.map((post) => ({
-        ...post,
-        likes: post.likes + Number(data.likeCounts[post.id] || 0) - (likedSet.has(post.id) ? 1 : 0),
-        comments: post.comments + Number(data.commentCounts[post.id] || 0),
-      }));
-      setPosts([...remotePosts, ...demoPosts]);
-      setComments([...data.comments, ...initialComments]);
+      setPosts(data.posts);
+      setComments(data.comments);
       setLiked(data.likedPostIds);
       setSaved(data.savedPostIds);
       setJoinedEvents(data.joinedEventIds);
@@ -437,6 +431,33 @@ export default function Home() {
     }
   }
 
+  async function deletePost(post: Post) {
+    if (!post.ownedByCurrentUser) {
+      notify("举报入口将在内容安全功能中统一处理");
+      return;
+    }
+    if (!window.confirm(`确定删除“${post.title}”吗？删除后普通用户将无法看到。`)) return;
+    try {
+      await apiAction({ action: "deletePost", postId: post.id });
+      await loadCommunity();
+      if (commentPostId === post.id) setModal(null);
+      notify("帖子已删除");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "删除失败");
+    }
+  }
+
+  async function deleteComment(comment: CommunityComment) {
+    if (!comment.ownedByCurrentUser || !window.confirm("确定删除这条评论吗？")) return;
+    try {
+      await apiAction({ action: "deleteComment", commentId: comment.id });
+      await loadCommunity();
+      notify("评论已删除");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "删除失败");
+    }
+  }
+
   async function saveProfile(event: FormEvent<HTMLFormElement>, verification = false) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -542,7 +563,7 @@ export default function Home() {
                   <div className="post-author"><strong>{post.author} {post.official && <span className="official-check"><Check size={9} /></span>}</strong><small>{post.school} · {post.time}</small></div>
                   {post.helpType && <span className="help-badge">{post.helpType}</span>}
                   <span className={`topic-tag tag-${post.category}`}># {post.category}</span>
-                  <button className="more-button" aria-label="更多操作" title="更多操作" onClick={() => notify("可以举报、屏蔽或复制链接")}><MoreHorizontal size={18} /></button>
+                  <button className="more-button" aria-label={post.ownedByCurrentUser ? "删除帖子" : "更多操作"} title={post.ownedByCurrentUser ? "删除帖子" : "更多操作"} onClick={() => void deletePost(post)}><MoreHorizontal size={18} /></button>
                 </div>
                 <h2>{post.title}</h2>
                 <p>{post.body}</p>
@@ -565,7 +586,7 @@ export default function Home() {
                 </footer>
               </article>
             ))}
-            {visiblePosts.length === 0 && <div className="empty-state"><Search size={26} /><h2>暂时没找到相关帖子</h2><p>换个关键词，或者去其他板块看看吧。</p><button onClick={() => { setQuery(""); setActiveChannel("全部"); }}>查看全部动态</button></div>}
+            {visiblePosts.length === 0 && <div className="empty-state"><Search size={26} /><h2>{query || activeChannel !== "全部" ? "暂时没找到相关帖子" : "社区还没有帖子"}</h2><p>{query || activeChannel !== "全部" ? "换个关键词，或者去其他板块看看吧。" : "发布第一条园区动态，开启真实的跨校讨论。"}</p><button onClick={() => { if (query || activeChannel !== "全部") { setQuery(""); setActiveChannel("全部"); } else { setModal("composer"); } }}>{query || activeChannel !== "全部" ? "查看全部动态" : "发布第一帖"}</button></div>}
           </div>
         </section>
 
@@ -663,7 +684,7 @@ export default function Home() {
                   <div className="comment-content">
                     <header><strong>{comment.author}{comment.authorLiked && <span className="author-badge">作者</span>}</strong><small>{comment.school} · {comment.time}</small></header>
                     <p>{comment.replyTo && <span className="reply-target">回复 @{comment.replyTo}：</span>}{comment.body}</p>
-                    <footer><button onClick={() => setCommentLikes((current) => isLiked ? current.filter((id) => id !== comment.id) : [...current, comment.id])} className={isLiked ? "liked" : ""}><Heart size={14} fill={isLiked ? "currentColor" : "none"} /> {comment.likes + (isLiked ? 1 : 0)}</button><button onClick={() => { setReplyTo(comment.author); window.setTimeout(() => document.querySelector<HTMLTextAreaElement>("#comment-input")?.focus(), 0); }}>回复</button></footer>
+                    <footer><button onClick={() => setCommentLikes((current) => isLiked ? current.filter((id) => id !== comment.id) : [...current, comment.id])} className={isLiked ? "liked" : ""}><Heart size={14} fill={isLiked ? "currentColor" : "none"} /> {comment.likes + (isLiked ? 1 : 0)}</button><button onClick={() => { setReplyTo(comment.author); window.setTimeout(() => document.querySelector<HTMLTextAreaElement>("#comment-input")?.focus(), 0); }}>回复</button>{comment.ownedByCurrentUser && <button onClick={() => void deleteComment(comment)}>删除</button>}</footer>
                   </div>
                 </article>;
               }) : <div className="comment-empty"><CommentThreadIcon size={28} /><strong>还没有同学留言</strong><span>来做第一个认真回复的人吧。</span></div>}

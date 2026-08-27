@@ -145,6 +145,8 @@ export async function PATCH(request: Request) {
       const status = payload.status === "cancelled" ? "cancelled" : "completed";
       const deletion = await query<{ user_id: string }>("SELECT user_id FROM account_deletion_requests WHERE id = $1", [id]);
       if (!deletion.rowCount) return Response.json({ error: "注销申请不存在。" }, { status: 404 });
+      const deletionAccount = await query<{ role: "user" | "admin" }>("SELECT role FROM accounts WHERE id = $1", [deletion.rows[0].user_id]);
+      if (deletionAccount.rows[0]?.role === "admin") throw new HttpError(400, "管理员账号不能直接注销，请先移交管理权限并降级为普通用户。");
       await transaction(async (client) => {
         await client.query("UPDATE account_deletion_requests SET status = $1, handled_by = $2, handled_at = NOW() WHERE id = $3", [status, admin.id, id]);
         if (status === "completed") {

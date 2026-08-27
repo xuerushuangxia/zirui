@@ -35,6 +35,7 @@ type CommentRow = {
   body: string;
   reply_to: string | null;
   created_at: Date;
+  post_user_id: string;
 };
 
 export async function GET(request: Request) {
@@ -48,8 +49,12 @@ export async function GET(request: Request) {
         FROM community_posts p JOIN profiles pr ON pr.user_id = p.user_id
         WHERE p.status = 'active' ORDER BY p.created_at DESC LIMIT 200`),
       query<CommentRow>(`SELECT c.id::text, c.post_id::text, c.user_id, pr.display_name, pr.school, pr.avatar, pr.avatar_tone,
-        c.body, c.reply_to, c.created_at FROM community_comments c JOIN profiles pr ON pr.user_id = c.user_id
-        WHERE c.status = 'active' ORDER BY c.created_at DESC LIMIT 500`),
+        c.body, c.reply_to, c.created_at, post.user_id AS post_user_id
+        FROM community_comments c
+        JOIN profiles pr ON pr.user_id = c.user_id
+        JOIN community_posts post ON post.id = c.post_id
+        WHERE c.status = 'active' AND post.status = 'active'
+        ORDER BY c.created_at DESC LIMIT 500`),
       query<{ post_id: string; count: string }>("SELECT post_id::text, COUNT(*)::text AS count FROM post_likes GROUP BY post_id"),
       query<{ post_id: string; count: string }>("SELECT post_id::text, COUNT(*)::text AS count FROM community_comments WHERE status = 'active' GROUP BY post_id"),
       query<{ post_id: string }>("SELECT post_id::text FROM post_likes WHERE user_id = $1", [user.id]),
@@ -79,7 +84,8 @@ export async function GET(request: Request) {
       comments: comments.rows.map((row) => ({
         id: Number(row.id), postId: Number(row.post_id), author: row.display_name, school: row.school, time: relativeTime(row.created_at),
         avatar: row.avatar, avatarTone: row.avatar_tone, body: row.body, likes: 0, replyTo: row.reply_to || undefined,
-        authorLiked: row.user_id === user.id,
+        authorLiked: row.user_id === row.post_user_id,
+        ownedByCurrentUser: row.user_id === user.id,
       })),
       likeCounts: Object.fromEntries(likeCounts.rows.map((row) => [row.post_id, Number(row.count)])),
       commentCounts: Object.fromEntries(commentCounts.rows.map((row) => [row.post_id, Number(row.count)])),
@@ -130,7 +136,9 @@ export async function POST(request: Request) {
       const replyTo = cleanText(payload.replyTo, 24);
       if (!postId || !body) return Response.json({ error: "评论内容不完整。" }, { status: 400 });
       const result = await query<{ id: string }>(`INSERT INTO community_comments (post_id, user_id, body, reply_to)
-        VALUES ($1, $2, $3, $4) RETURNING id::text`, [postId, user.id, body, replyTo || null]);
+        SELECT id, $2, $3, $4 FROM community_posts WHERE id = $1 AND status = 'active'
+        RETURNING id::text`, [postId, user.id, body, replyTo || null]);
+      if (!result.rowCount) return Response.json({ error: "帖子不存在或已被处理。" }, { status: 404 });
       await audit(user.id, "comment.create", "comment", result.rows[0]?.id || "unknown", { postId });
       return Response.json({ ok: true }, { status: 201 });
     }
@@ -138,10 +146,32 @@ export async function POST(request: Request) {
     if (action === "like" || action === "save") {
       const postId = positiveInteger(payload.postId);
       if (!postId) return Response.json({ error: "帖子不存在。" }, { status: 400 });
+      const post = await query("SELECT 1 FROM community_posts WHERE id = $1 AND status = 'active'", [postId]);
+      if (!post.rowCount) return Response.json({ error: "帖子不存在或已被处理。" }, { status: 404 });
       const table = action === "like" ? "post_likes" : "post_saves";
       const inserted = await query(`INSERT INTO ${table} (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING post_id`, [user.id, postId]);
       if (!inserted.rowCount) await query(`DELETE FROM ${table} WHERE user_id = $1 AND post_id = $2`, [user.id, postId]);
       return Response.json({ ok: true, active: Boolean(inserted.rowCount) });
+    }
+
+    if (action === "deletePost") {
+      const postId = positiveInteger(payload.postId);
+      if (!postId) return Response.json({ error: "帖子不存在。" }, { status: 400 });
+      const deleted = await query<{ id: string }>(`UPDATE community_posts SET status = 'deleted', updated_at = NOW()
+        WHERE id = $1 AND user_id = $2 AND status = 'active' RETURNING id::text`, [postId, user.id]);
+      if (!deleted.rowCount) return Response.json({ error: "只能删除自己发布且仍然公开的帖子。" }, { status: 403 });
+      await audit(user.id, "post.delete", "post", String(postId), {});
+      return Response.json({ ok: true });
+    }
+
+    if (action === "deleteComment") {
+      const commentId = positiveInteger(payload.commentId);
+      if (!commentId) return Response.json({ error: "评论不存在。" }, { status: 400 });
+      const deleted = await query<{ id: string }>(`UPDATE community_comments SET status = 'deleted', updated_at = NOW()
+        WHERE id = $1 AND user_id = $2 AND status = 'active' RETURNING id::text`, [commentId, user.id]);
+      if (!deleted.rowCount) return Response.json({ error: "只能删除自己发布且仍然公开的评论。" }, { status: 403 });
+      await audit(user.id, "comment.delete", "comment", String(commentId), {});
+      return Response.json({ ok: true });
     }
 
     if (action === "event") {
@@ -176,6 +206,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "deletionRequest") {
+      if (user.role === "admin") return Response.json({ error: "管理员账号不能从用户端申请注销，请先移交管理权限。" }, { status: 400 });
       const reason = cleanText(payload.reason, 300);
       try {
         const result = await query<{ id: string }>(`INSERT INTO account_deletion_requests (user_id, reason)
