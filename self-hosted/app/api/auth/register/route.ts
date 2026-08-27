@@ -42,7 +42,7 @@ export async function POST(request: Request) {
           Array.from(displayName)[0] || "同",
         ]);
         await client.query(`INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, detail, ip_hash)
-          VALUES ($1, 'account.register', 'account', $1, $2::jsonb, $3)`, [userId, JSON.stringify({ role }), ipHash]);
+          VALUES ($1::uuid, 'account.register', 'account', $1::text, $2::jsonb, $3)`, [userId, JSON.stringify({ role }), ipHash]);
       });
     } catch (error) {
       if ((error as { code?: string }).code === "23505") {
